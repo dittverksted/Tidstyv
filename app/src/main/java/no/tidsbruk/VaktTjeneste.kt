@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -186,24 +187,59 @@ class VaktTjeneste : AccessibilityService() {
             }.fullBredde())
         }
 
-        val rot = FrameLayout(this).apply {
-            setBackgroundColor(ui.farge(R.color.dim))
-            isClickable = true // fanger trykk utenfor kortet
+        visDekkende(kort)
+    }
+
+    /**
+     * Viser et kort over hele skjermen. Appen under er skjult og kan ikke brukes
+     * før man har trykket på en av knappene (tilbake-knappen gjør ingenting).
+     */
+    private fun visDekkende(kort: View) {
+        fjernSporsmaal()
+        fjernBanner()
+        val rot = object : FrameLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            setBackgroundColor(ui.farge(R.color.bakgrunn))
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
             addView(kort, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
-            ).apply { setMargins(ui.dp(24), 0, ui.dp(24), 0) })
+            ).apply { setMargins(ui.dp(20), 0, ui.dp(20), 0) })
         }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE,
         )
         try {
             wm.addView(rot, p)
+            rot.requestFocus()
             sporsmaal = rot
         } catch (e: Exception) { }
+    }
+
+    /** Dekkende påminnelse mens man er i en tidstyv. */
+    private fun visPaaminnelse(merke: String, tittel: String, tekst: String) {
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst(merke.uppercase(), 13f, fet = true, farge = ui.farge(R.color.aksent)))
+            addView(ui.mellomrom(6))
+            addView(ui.tekst(tittel, 24f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(ui.tekst(tekst, 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(22))
+            addView(ui.knapp("Lukk appen") { lukkApp() }.fullBredde())
+            addView(ui.mellomrom(10))
+            addView(ui.knapp("Fortsett likevel", fylt = false) { fjernSporsmaal() }.fullBredde())
+        }
+        visDekkende(kort)
     }
 
     private fun fjernSporsmaal() {
@@ -298,12 +334,12 @@ class VaktTjeneste : AccessibilityService() {
 
         if (svarteNei && Innstillinger.paaminnVedNei(this) && naa - sistPaaminnelse >= PAAMINN_NEI_MS && sporsmaal == null) {
             val min = ((naa - oktStart) / 60_000L).coerceAtLeast(1)
-            visBanner("$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
+            visPaaminnelse(k.navn, "$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
             sistPaaminnelse = naa
             return
         }
 
-        if (!Innstillinger.grenseVarsler(this) || !Bruk.harTilgang(this)) return
+        if (sporsmaal != null || !Innstillinger.grenseVarsler(this) || !Bruk.harTilgang(this)) return
         val grense = Innstillinger.grense(this, k)
         if (grense <= 0) return
         val brukt = Bruk.idag(this).minutter(k)
@@ -311,15 +347,15 @@ class VaktTjeneste : AccessibilityService() {
             brukt >= grense && !Dagbok.flagg(this, "naadd_${k.id}") -> {
                 Dagbok.settFlagg(this, "naadd_${k.id}")
                 sistOverGrensen = naa
-                visBanner("Dagens grense for ${k.navn} er nådd", "Du har brukt $brukt av $grense min i dag.")
+                visPaaminnelse(k.navn, "Dagens grense er nådd", "Du har brukt $brukt av $grense min i dag.")
             }
             brukt >= grense && naa - sistOverGrensen >= GJENTA_OVER_GRENSEN_MS -> {
                 sistOverGrensen = naa
-                visBanner("Fortsatt på ${k.navn}", "$brukt min i dag, ${brukt - grense} min over grensen din på $grense min.")
+                visPaaminnelse(k.navn, "Fortsatt på ${k.navn}", "$brukt min i dag, ${brukt - grense} min over grensen din på $grense min.")
             }
             brukt < grense && brukt * 10 >= grense * 8 && !Dagbok.flagg(this, "snart_${k.id}") -> {
                 Dagbok.settFlagg(this, "snart_${k.id}")
-                visBanner("Snart brukt opp: ${k.navn}", "$brukt av $grense min brukt i dag. ${grense - brukt} min igjen.")
+                visPaaminnelse(k.navn, "Snart brukt opp", "$brukt av $grense min brukt i dag. ${grense - brukt} min igjen.")
             }
         }
     }

@@ -6,7 +6,8 @@ Facebook, Snapchat, VG, Chrome og spill. Appen blokkerer ingenting. Den sender b
 ## Hva den gjør
 
 - **Spør deg hver gang du åpner en tidstyv:** «Skal du gjøre noe fornuftig?» Du svarer ja eller nei, eller lukker appen.
-- **Svarer du nei**, kommer en liten påminnelse øverst på skjermen hvert 2. minutt så lenge du er i appen.
+- **Spørsmålet og alle påminnelser dekker hele skjermen.** Du kommer ikke inn i appen før du har svart.
+- **Svarer du nei**, kommer en ny påminnelse hvert 2. minutt så lenge du er i appen.
 - **Daglige grenser:** sier fra ved 80 %, når grensen er nådd og hvert 10. minutt etter det.
 - Teller tid og antall åpninger per dag, og viser alt i en oversikt. Grensene justerer du med − og +.
 - Du kan slå hver funksjon av og på i appen.

@@ -26,8 +26,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Mangler hemmeligheten KEYSTORE_B64 under Settings → Secrets and variables → Actions"
-            exit 1
+            echo "::warning::Mangler hemmeligheten KEYSTORE_B64. Bygger bare en testversjon, uten release."
+            exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tidsbruk.keystore"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/tidsbruk.keystore" >> "$GITHUB_ENV"
@@ -46,6 +46,7 @@ jobs:
           path: Tidsbruk.apk
 
       - name: Publiser som release
+        if: env.KEYSTORE_FILE != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
