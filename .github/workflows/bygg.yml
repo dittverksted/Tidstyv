@@ -1,0 +1,42 @@
+name: Bygg APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bygg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Bygg
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk Tidsbruk.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tidsbruk-apk
+          path: Tidsbruk.apk
+
+      - name: Publiser som release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Tidsbruk 1.0.${{ github.run_number }}
+          body: Last ned Tidsbruk.apk og installer den på telefonen. Se README for steg-for-steg.
+          files: Tidsbruk.apk
+          make_latest: true
