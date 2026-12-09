@@ -30,7 +30,7 @@ class VaktTjeneste : AccessibilityService() {
 
     companion object {
         /** Kommer du tilbake til samme app innen denne tiden, regnes det som samme økt. */
-        private const val SAMME_OKT_MS = 30_000L
+        private const val SAMME_OKT_MS = 10_000L
         private const val PAAMINN_NEI_MS = 2 * 60_000L
         private const val GJENTA_OVER_GRENSEN_MS = 10 * 60_000L
         private const val SJEKK_MS = 10_000L
@@ -145,7 +145,7 @@ class VaktTjeneste : AccessibilityService() {
         if (naaPakke != null) forlat()
 
         val naa = System.currentTimeMillis()
-        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS && !varHjemme
+        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS
         varHjemme = false
         naaPakke = pakke
         naaKat = k
