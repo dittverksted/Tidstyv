@@ -1,19 +1,25 @@
 package no.tidsbruk
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 
-/** Gruppene av "tidstyver" som appen følger med på. */
-enum class Kategori(val id: String, val navn: String, val standardMinutter: Int) {
-    FACEBOOK("facebook", "Facebook", 20),
-    SNAPCHAT("snapchat", "Snapchat", 30),
-    VG("vg", "VG", 15),
-    CHROME("chrome", "Chrome", 30),
-    SPILL("spill", "Spill", 30);
+/**
+ * En gruppe tidstyver med felles daglig grense. De fem innebygde gruppene finnes automatisk;
+ * apper du legger til selv som ikke passer i noen av dem, får hver sin egen gruppe.
+ */
+data class Kategori(val id: String, val navn: String, val standardMinutter: Int) {
 
     companion object {
+        val FACEBOOK = Kategori("facebook", "Facebook", 20)
+        val SNAPCHAT = Kategori("snapchat", "Snapchat", 30)
+        val VG = Kategori("vg", "VG", 15)
+        val CHROME = Kategori("chrome", "Chrome", 30)
+        val SPILL = Kategori("spill", "Spill", 30)
+        val INNEBYGDE = listOf(FACEBOOK, SNAPCHAT, VG, CHROME, SPILL)
+
         private val faste = mapOf(
             "com.facebook.katana" to FACEBOOK,
             "com.facebook.lite" to FACEBOOK,
@@ -25,17 +31,27 @@ enum class Kategori(val id: String, val navn: String, val standardMinutter: Int)
 
         private val buffer = HashMap<String, Kategori?>()
 
-        /** Finner hvilken kategori en app hører til, eller null om den ikke er en tidstyv. */
+        private fun valg(ctx: Context) = ctx.getSharedPreferences("tidstyver", Context.MODE_PRIVATE)
+        private fun lagtTil(ctx: Context): Set<String> = valg(ctx).getStringSet("lagt_til", emptySet()) ?: emptySet()
+        private fun fjernet(ctx: Context): Set<String> = valg(ctx).getStringSet("fjernet", emptySet()) ?: emptySet()
+
+        /** Finner hvilken gruppe en app hører til, eller null om den ikke er en tidstyv. */
         fun forPakke(ctx: Context, pakke: String): Kategori? {
             synchronized(buffer) {
                 if (buffer.containsKey(pakke)) return buffer[pakke]
             }
-            val svar = finn(ctx.packageManager, pakke)
+            val svar = when {
+                pakke == ctx.packageName -> null
+                pakke in fjernet(ctx) -> null
+                else -> automatisk(ctx.packageManager, pakke)
+                    ?: if (pakke in lagtTil(ctx)) Kategori("app:$pakke", appNavn(ctx, pakke), 30) else null
+            }
             synchronized(buffer) { buffer[pakke] = svar }
             return svar
         }
 
-        private fun finn(pm: PackageManager, pakke: String): Kategori? {
+        /** Gruppen appen ville fått automatisk, uten dine egne valg. */
+        fun automatisk(pm: PackageManager, pakke: String): Kategori? {
             faste[pakke]?.let { return it }
             if (pakke.startsWith("no.vg.") || pakke == "no.vg") return VG
             val info = try {
@@ -49,6 +65,34 @@ enum class Kategori(val id: String, val navn: String, val standardMinutter: Int)
             val erSpill = (Build.VERSION.SDK_INT >= 26 && info.category == ApplicationInfo.CATEGORY_GAME) ||
                 (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
             return if (erSpill) SPILL else null
+        }
+
+        /** Gjør en app til tidstyv, eller fjerner den. */
+        fun settValgt(ctx: Context, pakke: String, valgt: Boolean) {
+            val auto = automatisk(ctx.packageManager, pakke) != null
+            val til = lagtTil(ctx).toMutableSet()
+            val fra = fjernet(ctx).toMutableSet()
+            if (valgt) { fra.remove(pakke); if (!auto) til.add(pakke) }
+            else { til.remove(pakke); if (auto) fra.add(pakke) }
+            valg(ctx).edit().putStringSet("lagt_til", til).putStringSet("fjernet", fra).apply()
+            synchronized(buffer) { buffer.clear() }
+        }
+
+        /** Alle apper som kan startes fra appskuffen, utenom Tidsbruk selv. */
+        fun startbareApper(ctx: Context): List<String> {
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            @Suppress("DEPRECATION")
+            return ctx.packageManager.queryIntentActivities(i, 0)
+                .map { it.activityInfo.packageName }
+                .filter { it != ctx.packageName }
+                .distinct()
+        }
+
+        /** Gruppene som har minst én installert app, innebygde først. */
+        fun aktive(ctx: Context): List<Kategori> {
+            val grupper = startbareApper(ctx).mapNotNull { forPakke(ctx, it) }.toSet()
+            return INNEBYGDE.filter { it in grupper } +
+                grupper.filter { it !in INNEBYGDE }.sortedBy { it.navn.lowercase() }
         }
 
         fun appNavn(ctx: Context, pakke: String): String = try {
@@ -77,6 +121,10 @@ object Innstillinger {
     /** Påminnelse hvert 2. minutt etter at man har svart nei. */
     fun paaminnVedNei(ctx: Context): Boolean = prefs(ctx).getBoolean("paaminn_nei", true)
     fun settPaaminnVedNei(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("paaminn_nei", paa).apply()
+
+    /** Knappene på spørsmålsskjermen blir aktive først etter noen sekunder. */
+    fun pustepause(ctx: Context): Boolean = prefs(ctx).getBoolean("pustepause", true)
+    fun settPustepause(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("pustepause", paa).apply()
 
     /** Si fra ved 80 % av grensen og når grensen er nådd. */
     fun grenseVarsler(ctx: Context): Boolean = prefs(ctx).getBoolean("grense_varsler", true)

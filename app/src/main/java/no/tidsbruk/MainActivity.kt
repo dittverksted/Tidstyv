@@ -63,7 +63,8 @@ class MainActivity : Activity() {
         val harBruk = Bruk.harTilgang(this)
         val vaktPaa = VaktTjeneste.erPaa(this)
         val bruk = if (harBruk) Bruk.idag(this) else null
-        val aapninger = Kategori.values().sumOf { Dagbok.aapninger(this, it) }
+        val grupper = Kategori.aktive(this)
+        val aapninger = grupper.sumOf { Dagbok.aapninger(this, it) }
 
         // Toppen
         innhold.addView(ui.tekst("TIDSBRUK", 13f, fet = true, farge = ui.farge(R.color.aksent)))
@@ -94,7 +95,12 @@ class MainActivity : Activity() {
 
         // Kategorier
         innhold.addView(overskrift("I dag"))
-        for (k in Kategori.values()) innhold.addView(kategoriKort(k, bruk))
+        for (k in grupper) innhold.addView(kategoriKort(k, bruk))
+        innhold.addView(ui.knapp("Velg tidstyver", fylt = false) {
+            startActivity(Intent(this, VelgActivity::class.java))
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        })
 
         // Innstillinger
         innhold.addView(overskrift("Innstillinger"))
@@ -112,6 +118,12 @@ class MainActivity : Activity() {
                     Innstillinger.paaminnVedNei(this@MainActivity),
                 ) { Innstillinger.settPaaminnVedNei(this@MainActivity, it) })
             }
+            addView(skille())
+            addView(bryter(
+                "Pustepause",
+                "Du kan svare først etter 5 sekunder. «Lukk appen» virker alltid.",
+                Innstillinger.pustepause(this@MainActivity),
+            ) { Innstillinger.settPustepause(this@MainActivity, it) })
             addView(skille())
             addView(bryter(
                 "Si fra om daglige grenser",

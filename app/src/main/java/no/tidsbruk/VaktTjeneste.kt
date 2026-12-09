@@ -13,11 +13,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 
 /**
  * Ser hvilken app som kommer i forgrunnen. Når en tidstyv åpnes, spør den
@@ -33,6 +35,7 @@ class VaktTjeneste : AccessibilityService() {
         private const val GJENTA_OVER_GRENSEN_MS = 10 * 60_000L
         private const val SJEKK_MS = 10_000L
         private const val BANNER_VARIGHET_MS = 12_000L
+        private const val PUSTEPAUSE_S = 5
 
         fun erPaa(ctx: Context): Boolean {
             val paa = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -172,13 +175,13 @@ class VaktTjeneste : AccessibilityService() {
             addView(ui.knapp("Ja, noe fornuftig") {
                 svarteNei = false
                 fjernSporsmaal()
-            }.fullBredde())
+            }.vent().fullBredde())
             addView(ui.mellomrom(10))
             addView(ui.knapp("Nei, bare tidsfordriv", fylt = false) {
                 svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste)
                 sistPaaminnelse = System.currentTimeMillis()
                 fjernSporsmaal()
-            }.fullBredde())
+            }.vent().fullBredde())
             addView(ui.mellomrom(6))
             addView(ui.tekst("Lukk appen", 15f, fet = true, farge = ui.farge(R.color.tekst2)).apply {
                 gravity = Gravity.CENTER
@@ -222,6 +225,7 @@ class VaktTjeneste : AccessibilityService() {
             wm.addView(rot, p)
             rot.requestFocus()
             sporsmaal = rot
+            if (Innstillinger.pustepause(this)) startPustepause(rot)
         } catch (e: Exception) { }
     }
 
@@ -237,7 +241,7 @@ class VaktTjeneste : AccessibilityService() {
             addView(ui.mellomrom(22))
             addView(ui.knapp("Lukk appen") { lukkApp() }.fullBredde())
             addView(ui.mellomrom(10))
-            addView(ui.knapp("Fortsett likevel", fylt = false) { fjernSporsmaal() }.fullBredde())
+            addView(ui.knapp("Fortsett likevel", fylt = false) { fjernSporsmaal() }.vent().fullBredde())
         }
         visDekkende(kort)
     }
@@ -358,6 +362,36 @@ class VaktTjeneste : AccessibilityService() {
                 visPaaminnelse(k.navn, "Snart brukt opp", "$brukt av $grense min brukt i dag. ${grense - brukt} min igjen.")
             }
         }
+    }
+
+    /** Merker en knapp som skal vente under pustepausen. */
+    private fun <T : View> T.vent(): T = apply { tag = "vent" }
+
+    private fun ventKnapper(v: View, ut: MutableList<TextView>) {
+        if (v is TextView && v.tag == "vent") ut += v
+        if (v is ViewGroup) for (i in 0 until v.childCount) ventKnapper(v.getChildAt(i), ut)
+    }
+
+    /** Knappene merket med vent() er grået ut og teller ned før de kan trykkes. */
+    private fun startPustepause(rot: View) {
+        val knapper = ArrayList<TextView>()
+        ventKnapper(rot, knapper)
+        val tekster = knapper.map { it.text }
+        knapper.forEach { it.isEnabled = false; it.alpha = 0.45f }
+        var igjen = PUSTEPAUSE_S
+        val tikk = object : Runnable {
+            override fun run() {
+                if (sporsmaal !== rot) return
+                if (igjen <= 0) {
+                    knapper.forEachIndexed { i, k -> k.text = tekster[i]; k.isEnabled = true; k.alpha = 1f }
+                    return
+                }
+                knapper.forEachIndexed { i, k -> k.text = "${tekster[i]} ($igjen)" }
+                igjen--
+                handler.postDelayed(this, 1000)
+            }
+        }
+        tikk.run()
     }
 
     private fun <T : View> T.fullBredde(): T = apply {
