@@ -21,7 +21,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Hent signeringsnøkkel
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Mangler hemmeligheten KEYSTORE_B64 under Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tidsbruk.keystore"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/tidsbruk.keystore" >> "$GITHUB_ENV"
+
       - name: Bygg
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon

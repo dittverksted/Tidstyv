@@ -31,3 +31,5 @@ Tidsbruk leser ikke innholdet på skjermen. Den ser bare hvilken app som er åpe
 ## Bygging
 
 GitHub Actions bygger en ny APK ved hver push til `main` og legger den ut som release.
+
+Signeringsnøkkelen ligger som hemmelighetene `KEYSTORE_B64` og `KEYSTORE_PASSWORD` under Settings → Secrets and variables → Actions, aldri i repoet.
