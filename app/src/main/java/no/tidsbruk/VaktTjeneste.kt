@@ -54,6 +54,11 @@ class VaktTjeneste : AccessibilityService() {
     private var naaPakke: String? = null
     private var naaKat: Kategori? = null
     private var sistPakke: String? = null
+    private val hjemApper = HashSet<String>()
+    /** Har brukeren vært innom hjemskjermen eller app-oversikten siden sist? Da er det en ny økt. */
+    private var varHjemme = false
+    /** Tidstyven som har et ubesvart spørsmål (f.eks. hvis et spill åpnet noe annet over det). */
+    private var ventendeSporsmaal: String? = null
     private var forlotTid = 0L
     private var oktStart = 0L
     private var svarteNei = false
@@ -89,7 +94,19 @@ class VaktTjeneste : AccessibilityService() {
         super.onServiceConnected()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         ui = Ui(this)
-        ignorer += listOf(packageName, "com.android.systemui", "android")
+        ignorer += listOf(
+            packageName, "com.android.systemui", "android",
+            // Små vinduer som spill og apper åpner over seg selv
+            "com.google.android.gms", "com.google.android.play.games", "com.android.vending",
+            "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+            "com.samsung.android.game.gametools", "com.samsung.android.game.gos",
+        )
+        try {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+                .forEach { hjemApper += it.activityInfo.packageName }
+        } catch (e: Exception) { }
+        hjemApper += "com.samsung.android.game.gamehome"
         try {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.inputMethodList.forEach { ignorer += it.packageName }
@@ -120,6 +137,7 @@ class VaktTjeneste : AccessibilityService() {
     private fun byttTil(pakke: String) {
         val k = Kategori.forPakke(this, pakke)
         if (k == null) {
+            if (pakke in hjemApper) varHjemme = true
             if (naaPakke != null) forlat()
             return
         }
@@ -127,10 +145,13 @@ class VaktTjeneste : AccessibilityService() {
         if (naaPakke != null) forlat()
 
         val naa = System.currentTimeMillis()
-        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS
+        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS && !varHjemme
+        varHjemme = false
         naaPakke = pakke
         naaKat = k
-        if (!sammeOkt) {
+        if (sammeOkt && ventendeSporsmaal == pakke) {
+            visSporsmaal(pakke, k, Dagbok.aapninger(this, k))
+        } else if (!sammeOkt) {
             oktStart = naa
             svarteNei = false
             sistPaaminnelse = naa
@@ -154,6 +175,7 @@ class VaktTjeneste : AccessibilityService() {
     // ---------- Spørsmålet ved åpning ----------
 
     private fun visSporsmaal(pakke: String, k: Kategori, gang: Int) {
+        ventendeSporsmaal = pakke
         fjernSporsmaal()
         fjernBanner()
 
@@ -174,12 +196,14 @@ class VaktTjeneste : AccessibilityService() {
             addView(ui.mellomrom(22))
             addView(ui.knapp("Ja, noe fornuftig") {
                 svarteNei = false
+                ventendeSporsmaal = null
                 fjernSporsmaal()
             }.vent().fullBredde())
             addView(ui.mellomrom(10))
             addView(ui.knapp("Nei, bare tidsfordriv", fylt = false) {
                 svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste)
                 sistPaaminnelse = System.currentTimeMillis()
+                ventendeSporsmaal = null
                 fjernSporsmaal()
             }.vent().fullBredde())
             addView(ui.mellomrom(6))
@@ -303,6 +327,7 @@ class VaktTjeneste : AccessibilityService() {
     }
 
     private fun lukkApp() {
+        ventendeSporsmaal = null
         fjernSporsmaal()
         fjernBanner()
         performGlobalAction(GLOBAL_ACTION_HOME)
