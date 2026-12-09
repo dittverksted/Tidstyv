@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Tema" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
-        <item name="android:colorAccent">#2E7D6B</item>
-        <item name="android:colorPrimary">#2E7D6B</item>
-        <item name="android:statusBarColor">#2E7D6B</item>
+    <style name="Tema.Grunn" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/aksent</item>
+        <item name="android:colorPrimary">@color/aksent</item>
+        <item name="android:colorControlActivated">@color/aksent</item>
+        <item name="android:windowBackground">@color/bakgrunn</item>
+        <item name="android:statusBarColor">@color/bakgrunn</item>
+        <item name="android:navigationBarColor">@color/bakgrunn</item>
+        <item name="android:windowLightStatusBar">@bool/lys_system</item>
+        <item name="android:textColorPrimary">@color/tekst</item>
+        <item name="android:textColorSecondary">@color/tekst2</item>
     </style>
+    <style name="Tema" parent="Tema.Grunn" />
 </resources>

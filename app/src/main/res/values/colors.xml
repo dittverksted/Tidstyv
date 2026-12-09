@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bakgrunn">#F4F7F6</color>
+    <color name="kort">#FFFFFF</color>
+    <color name="tekst">#1A1F1D</color>
+    <color name="tekst2">#5D6865</color>
+    <color name="aksent">#2E7D6B</color>
+    <color name="aksent_tekst">#FFFFFF</color>
+    <color name="aksent_svak">#D5EBE4</color>
+    <color name="advarsel">#C77700</color>
+    <color name="over">#C62828</color>
+    <color name="spor">#E2E8E6</color>
+    <color name="dim">#8C000000</color>
+    <bool name="lys_system">true</bool>
+</resources>

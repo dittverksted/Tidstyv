@@ -5,27 +5,28 @@ Facebook, Snapchat, VG, Chrome og spill. Appen blokkerer ingenting. Den sender b
 
 ## Hva den gjør
 
-- Teller opp hvor lenge du har hatt hver tidstyv åpen i dag (fra midnatt).
-- Gir deg en påminnelse når du åpner en tidstyv, med hvor mye tid du har brukt og hvor mye du har igjen.
-- Sier fra når du har brukt 80 % av grensen, når grensen er nådd, og hvert 10. minutt du fortsetter etter det.
-- Viser en oversikt med dagens tall, og der kan du justere grensene med −5 og +5.
-- Spill finnes automatisk ut fra Android sin «spill»-kategori.
-- Alt lagres bare på telefonen. Appen bruker ikke nett og trenger ingen konto.
+- **Spør deg hver gang du åpner en tidstyv:** «Skal du gjøre noe fornuftig?» Du svarer ja eller nei, eller lukker appen.
+- **Svarer du nei**, kommer en liten påminnelse øverst på skjermen hvert 2. minutt så lenge du er i appen.
+- **Daglige grenser:** sier fra ved 80 %, når grensen er nådd og hvert 10. minutt etter det.
+- Teller tid og antall åpninger per dag, og viser alt i en oversikt. Grensene justerer du med − og +.
+- Du kan slå hver funksjon av og på i appen.
+- Følger telefonens mørke eller lyse modus, og bruker fargene fra bakgrunnsbildet på Android 12 og nyere.
+- Ingen faste varsler. Alt lagres bare på telefonen, og appen blokkerer aldri noe.
+- Ser selv etter nye versjoner og spør om du vil installere dem.
 
 Standardgrenser per dag: Facebook 20 min, Snapchat 30, VG 15, Chrome 30, spill 30 (alle spill til sammen).
 
 ## Installere (gratis, uten Play Butikk)
 
-1. Gå til **Releases** i dette repoet på telefonen (logg inn på GitHub). Last ned `Tidsbruk.apk` fra den nyeste versjonen.
-2. Åpne filen. Telefonen spør om nettleseren eller Filer-appen får lov til å installere ukjente apper. Trykk **Innstillinger**, slå på **Tillat fra denne kilden** og gå tilbake.
-3. Trykk **Installer**. Hvis Play Protect advarer, velger du **Installer likevel**. Den advarer fordi appen ikke kommer fra Play Butikk.
-4. Åpne Tidsbruk og trykk **Åpne innstillingen**. Finn Tidsbruk og slå på **Tillat tilgang til bruk**.
-5. Tillat varsler når du blir spurt.
-6. Trykk **Tillat i bakgrunnen** slik at telefonen ikke stopper påminnelsene.
+1. Last ned `Tidsbruk.apk` fra nyeste versjon under **Releases** på telefonen.
+2. Åpne filen. Gi nettleseren eller Filer-appen lov til å installere ukjente apper.
+3. Trykk **Installer**. Advarer Play Protect, velger du **Installer likevel**.
+4. Åpne Tidsbruk og følg de to stegene øverst:
+   - **Bruksstatistikk:** slå på «Tillat tilgang til bruk» for Tidsbruk.
+   - **Tilgjengelighet:** slå på Tidsbruk. Står det «Begrenset innstilling»? Trykk **Appinfo** i Tidsbruk, så ⋮ øverst til høyre og **Tillat begrensede innstillinger**. Prøv deretter igjen.
+5. Første gang appen oppdaterer seg selv, ber den deg slå på «Tillat fra denne kilden». Det gjør du bare én gang.
 
-Samsung: Gå også til Innstillinger → Batteri → Bakgrunnsbegrensninger og sørg for at Tidsbruk ikke ligger under «Sovende apper».
-
-Nye versjoner installeres oppå den gamle på samme måte, og innstillingene dine blir beholdt.
+Tidsbruk leser ikke innholdet på skjermen. Den ser bare hvilken app som er åpen.
 
 ## Bygging
 

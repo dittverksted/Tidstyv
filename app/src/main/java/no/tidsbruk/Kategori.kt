@@ -60,7 +60,7 @@ enum class Kategori(val id: String, val navn: String, val standardMinutter: Int)
     }
 }
 
-/** Lagrede innstillinger: grenser per kategori og av/på for åpne-påminnelse. */
+/** Lagrede innstillinger. */
 object Innstillinger {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("innstillinger", Context.MODE_PRIVATE)
 
@@ -70,9 +70,37 @@ object Innstillinger {
         prefs(ctx).edit().putInt("grense_${k.id}", minutter.coerceIn(0, 600)).apply()
     }
 
-    fun varsleVedAapning(ctx: Context): Boolean = prefs(ctx).getBoolean("varsle_aapning", true)
+    /** Spør "Skal du gjøre noe fornuftig?" når en tidstyv åpnes. */
+    fun spoerVedAapning(ctx: Context): Boolean = prefs(ctx).getBoolean("spoer_aapning", true)
+    fun settSpoerVedAapning(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("spoer_aapning", paa).apply()
 
-    fun settVarsleVedAapning(ctx: Context, paa: Boolean) {
-        prefs(ctx).edit().putBoolean("varsle_aapning", paa).apply()
+    /** Påminnelse hvert 2. minutt etter at man har svart nei. */
+    fun paaminnVedNei(ctx: Context): Boolean = prefs(ctx).getBoolean("paaminn_nei", true)
+    fun settPaaminnVedNei(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("paaminn_nei", paa).apply()
+
+    /** Si fra ved 80 % av grensen og når grensen er nådd. */
+    fun grenseVarsler(ctx: Context): Boolean = prefs(ctx).getBoolean("grense_varsler", true)
+    fun settGrenseVarsler(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("grense_varsler", paa).apply()
+}
+
+/** Teller per dag: hvor mange ganger hver tidstyv er åpnet, og hvilke påminnelser som er gitt. */
+object Dagbok {
+    private fun prefs(ctx: Context): android.content.SharedPreferences {
+        val p = ctx.getSharedPreferences("dagbok", Context.MODE_PRIVATE)
+        val idag = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        if (p.getString("dato", "") != idag) p.edit().clear().putString("dato", idag).apply()
+        return p
     }
+
+    fun aapninger(ctx: Context, k: Kategori): Int = prefs(ctx).getInt("aapnet_${k.id}", 0)
+
+    fun registrerAapning(ctx: Context, k: Kategori): Int {
+        val p = prefs(ctx)
+        val n = p.getInt("aapnet_${k.id}", 0) + 1
+        p.edit().putInt("aapnet_${k.id}", n).apply()
+        return n
+    }
+
+    fun flagg(ctx: Context, navn: String): Boolean = prefs(ctx).getBoolean(navn, false)
+    fun settFlagg(ctx: Context, navn: String) = prefs(ctx).edit().putBoolean(navn, true).apply()
 }

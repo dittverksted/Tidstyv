@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tidsbruk</string>
+    <string name="tilgjengelighet_beskrivelse">Tidsbruk ser hvilken app som åpnes, slik at den kan spørre deg når du åpner en tidstyv og minne deg på tiden. Tidsbruk leser ikke innholdet på skjermen og sender ingenting ut av telefonen.</string>
 </resources>

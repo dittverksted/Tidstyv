@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="Tema.Grunn">
+        <item name="android:windowLightNavigationBar">@bool/lys_system</item>
+    </style>
+</resources>

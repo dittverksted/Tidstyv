@@ -1,0 +1,330 @@
+package no.tidsbruk
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+
+/**
+ * Ser hvilken app som kommer i forgrunnen. Når en tidstyv åpnes, spør den
+ * "Skal du gjøre noe fornuftig?". Svarer du nei, kommer en påminnelse hvert 2. minutt.
+ * Blokkerer aldri noe, og leser ikke innholdet på skjermen.
+ */
+class VaktTjeneste : AccessibilityService() {
+
+    companion object {
+        /** Kommer du tilbake til samme app innen denne tiden, regnes det som samme økt. */
+        private const val SAMME_OKT_MS = 30_000L
+        private const val PAAMINN_NEI_MS = 2 * 60_000L
+        private const val GJENTA_OVER_GRENSEN_MS = 10 * 60_000L
+        private const val SJEKK_MS = 10_000L
+        private const val BANNER_VARIGHET_MS = 12_000L
+
+        fun erPaa(ctx: Context): Boolean {
+            val paa = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+            val meg = ComponentName(ctx, VaktTjeneste::class.java)
+            return paa.split(':').any {
+                it.equals(meg.flattenToString(), ignoreCase = true) || it.equals(meg.flattenToShortString(), ignoreCase = true)
+            }
+        }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var wm: WindowManager
+    private lateinit var ui: Ui
+    private val ignorer = HashSet<String>()
+
+    private var naaPakke: String? = null
+    private var naaKat: Kategori? = null
+    private var sistPakke: String? = null
+    private var forlotTid = 0L
+    private var oktStart = 0L
+    private var svarteNei = false
+    private var sistPaaminnelse = 0L
+    private var sistOverGrensen = 0L
+
+    private var sporsmaal: View? = null
+    private var banner: View? = null
+    private val fjernBannerOppgave = Runnable { fjernBanner() }
+
+    private val sjekkOppgave = object : Runnable {
+        override fun run() {
+            try { sjekk() } catch (e: Exception) { }
+            if (naaPakke != null) handler.postDelayed(this, SJEKK_MS)
+        }
+    }
+
+    private val skjermMottaker = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> if (naaPakke != null) forlat()
+                Intent.ACTION_USER_PRESENT -> handler.postDelayed({
+                    sjekkOppdatering()
+                    try {
+                        if (Bruk.harTilgang(this@VaktTjeneste)) Bruk.idag(this@VaktTjeneste).forgrunn?.let { byttTil(it) }
+                    } catch (e: Exception) { }
+                }, 700)
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        ui = Ui(this)
+        ignorer += listOf(packageName, "com.android.systemui", "android")
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.inputMethodList.forEach { ignorer += it.packageName }
+        } catch (e: Exception) { }
+        registerReceiver(skjermMottaker, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(skjermMottaker) } catch (e: Exception) { }
+        fjernSporsmaal()
+        fjernBanner()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e == null || e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pakke = e.packageName?.toString() ?: return
+        if (pakke in ignorer) return
+        byttTil(pakke)
+    }
+
+    private fun byttTil(pakke: String) {
+        val k = Kategori.forPakke(this, pakke)
+        if (k == null) {
+            if (naaPakke != null) forlat()
+            return
+        }
+        if (pakke == naaPakke) return
+        if (naaPakke != null) forlat()
+
+        val naa = System.currentTimeMillis()
+        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS
+        naaPakke = pakke
+        naaKat = k
+        if (!sammeOkt) {
+            oktStart = naa
+            svarteNei = false
+            sistPaaminnelse = naa
+            val gang = Dagbok.registrerAapning(this, k)
+            if (Innstillinger.spoerVedAapning(this)) visSporsmaal(pakke, k, gang)
+        }
+        handler.removeCallbacks(sjekkOppgave)
+        handler.postDelayed(sjekkOppgave, SJEKK_MS)
+    }
+
+    private fun forlat() {
+        sistPakke = naaPakke
+        forlotTid = System.currentTimeMillis()
+        naaPakke = null
+        naaKat = null
+        handler.removeCallbacks(sjekkOppgave)
+        fjernSporsmaal()
+        fjernBanner()
+    }
+
+    // ---------- Spørsmålet ved åpning ----------
+
+    private fun visSporsmaal(pakke: String, k: Kategori, gang: Int) {
+        fjernSporsmaal()
+        fjernBanner()
+
+        val info = StringBuilder("$gang. gang du åpner ${k.navn} i dag")
+        if (Bruk.harTilgang(this)) {
+            val brukt = try { Bruk.idag(this).minutter(k) } catch (e: Exception) { 0 }
+            val grense = Innstillinger.grense(this, k)
+            info.append(if (grense > 0) "\nBrukt $brukt av $grense min" else "\nBrukt $brukt min")
+        }
+
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst(Kategori.appNavn(this@VaktTjeneste, pakke).uppercase(), 13f, fet = true, farge = ui.farge(R.color.aksent)))
+            addView(ui.mellomrom(6))
+            addView(ui.tekst("Skal du gjøre noe fornuftig?", 24f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(ui.tekst(info, 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(22))
+            addView(ui.knapp("Ja, noe fornuftig") {
+                svarteNei = false
+                fjernSporsmaal()
+            }.fullBredde())
+            addView(ui.mellomrom(10))
+            addView(ui.knapp("Nei, bare tidsfordriv", fylt = false) {
+                svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste)
+                sistPaaminnelse = System.currentTimeMillis()
+                fjernSporsmaal()
+            }.fullBredde())
+            addView(ui.mellomrom(6))
+            addView(ui.tekst("Lukk appen", 15f, fet = true, farge = ui.farge(R.color.tekst2)).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, ui.dp(12), 0, ui.dp(4))
+                setOnClickListener { lukkApp() }
+            }.fullBredde())
+        }
+
+        val rot = FrameLayout(this).apply {
+            setBackgroundColor(ui.farge(R.color.dim))
+            isClickable = true // fanger trykk utenfor kortet
+            addView(kort, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
+            ).apply { setMargins(ui.dp(24), 0, ui.dp(24), 0) })
+        }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        )
+        try {
+            wm.addView(rot, p)
+            sporsmaal = rot
+        } catch (e: Exception) { }
+    }
+
+    private fun fjernSporsmaal() {
+        sporsmaal?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        sporsmaal = null
+    }
+
+    // ---------- Små påminnelser øverst på skjermen ----------
+
+    private fun visBanner(
+        tittel: String,
+        tekst: String,
+        hovedKnapp: String = "Lukk appen",
+        hovedHandling: () -> Unit = { lukkApp() },
+        andreKnapp: String = "Fortsett",
+    ) {
+        if (sporsmaal != null) return
+        fjernBanner()
+        val kort = ui.kort(toppmarg = 0).apply {
+            elevation = ui.dp(8).toFloat()
+            addView(ui.tekst(tittel, 17f, fet = true))
+            addView(ui.mellomrom(4))
+            addView(ui.tekst(tekst, 14f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(12))
+            addView(ui.rad(
+                ui.vekt(ui.knapp(hovedKnapp) { hovedHandling() }, marg = 0),
+                ui.mellomromBredde(10),
+                ui.vekt(ui.knapp(andreKnapp, fylt = false) { fjernBanner() }, marg = 0),
+            ))
+        }
+        val rot = FrameLayout(this).apply {
+            setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+            addView(kort)
+        }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP
+            y = ui.dp(28)
+        }
+        try {
+            wm.addView(rot, p)
+            banner = rot
+            handler.postDelayed(fjernBannerOppgave, BANNER_VARIGHET_MS)
+        } catch (e: Exception) { }
+    }
+
+    private fun fjernBanner() {
+        handler.removeCallbacks(fjernBannerOppgave)
+        banner?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        banner = null
+    }
+
+    private fun lukkApp() {
+        fjernSporsmaal()
+        fjernBanner()
+        performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    // ---------- Ny versjon ----------
+
+    private fun sjekkOppdatering() {
+        if (!Oppdatering.boerSjekke(this)) return
+        Oppdatering.sjekk(this) { ny ->
+            if (ny != null && naaPakke == null) {
+                visBanner(
+                    "Ny versjon av Tidsbruk",
+                    "${ny.navn} er klar. Vil du laste den ned og installere den?",
+                    hovedKnapp = "Oppdater",
+                    hovedHandling = {
+                        fjernBanner()
+                        startActivity(Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .putExtra(MainActivity.EKSTRA_OPPDATER, true))
+                    },
+                    andreKnapp = "Ikke nå",
+                )
+            }
+        }
+    }
+
+    // ---------- Jevnlig sjekk mens en tidstyv er åpen ----------
+
+    private fun sjekk() {
+        val k = naaKat ?: return
+        val naa = System.currentTimeMillis()
+
+        if (svarteNei && Innstillinger.paaminnVedNei(this) && naa - sistPaaminnelse >= PAAMINN_NEI_MS && sporsmaal == null) {
+            val min = ((naa - oktStart) / 60_000L).coerceAtLeast(1)
+            visBanner("$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
+            sistPaaminnelse = naa
+            return
+        }
+
+        if (!Innstillinger.grenseVarsler(this) || !Bruk.harTilgang(this)) return
+        val grense = Innstillinger.grense(this, k)
+        if (grense <= 0) return
+        val brukt = Bruk.idag(this).minutter(k)
+        when {
+            brukt >= grense && !Dagbok.flagg(this, "naadd_${k.id}") -> {
+                Dagbok.settFlagg(this, "naadd_${k.id}")
+                sistOverGrensen = naa
+                visBanner("Dagens grense for ${k.navn} er nådd", "Du har brukt $brukt av $grense min i dag.")
+            }
+            brukt >= grense && naa - sistOverGrensen >= GJENTA_OVER_GRENSEN_MS -> {
+                sistOverGrensen = naa
+                visBanner("Fortsatt på ${k.navn}", "$brukt min i dag, ${brukt - grense} min over grensen din på $grense min.")
+            }
+            brukt < grense && brukt * 10 >= grense * 8 && !Dagbok.flagg(this, "snart_${k.id}") -> {
+                Dagbok.settFlagg(this, "snart_${k.id}")
+                visBanner("Snart brukt opp: ${k.navn}", "$brukt av $grense min brukt i dag. ${grense - brukt} min igjen.")
+            }
+        }
+    }
+
+    private fun <T : View> T.fullBredde(): T = apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+}
