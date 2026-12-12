@@ -126,11 +126,30 @@ class MainActivity : Activity() {
             ) { Innstillinger.settPustepause(this@MainActivity, it) })
             addView(skille())
             addView(bryter(
+                "Morgenfri",
+                "De første 30 min etter at du låser opp om morgenen: alltid spørsmål, 15 sekunders pause og påminnelse hvert 2. minutt",
+                Innstillinger.morgenfri(this@MainActivity),
+            ) { Innstillinger.settMorgenfri(this@MainActivity, it) })
+            addView(skille())
+            addView(bryter(
                 "Si fra om daglige grenser",
                 "Ved 80 %, når grensen er nådd og hvert 10. min etter",
                 Innstillinger.grenseVarsler(this@MainActivity),
             ) { Innstillinger.settGrenseVarsler(this@MainActivity, it) })
         })
+
+        // Feilsøking: siste apper tjenesten så
+        val logg = synchronized(VaktTjeneste.LOGG) { VaktTjeneste.LOGG.toList() }
+        if (logg.isNotEmpty()) {
+            innhold.addView(overskrift("Feilsøking"))
+            innhold.addView(ui.kort(toppmarg = 0).apply {
+                addView(ui.tekst("Siste apper Tidsbruk har sett (nyeste øverst):", 13f, farge = ui.farge(R.color.tekst2)))
+                addView(ui.mellomrom(6))
+                addView(ui.tekst(logg.take(15).joinToString("\n"), 12f).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                })
+            })
+        }
 
         // Versjon
         innhold.addView(ui.kort().apply {

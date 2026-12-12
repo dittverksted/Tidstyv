@@ -36,6 +36,10 @@ class VaktTjeneste : AccessibilityService() {
         private const val SJEKK_MS = 10_000L
         private const val BANNER_VARIGHET_MS = 12_000L
         private const val PUSTEPAUSE_S = 5
+        private const val MORGEN_PUSTEPAUSE_S = 15
+
+        /** Siste hendelser, til feilsøking i appen. */
+        val LOGG = java.util.ArrayDeque<String>()
 
         fun erPaa(ctx: Context): Boolean {
             val paa = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -59,6 +63,9 @@ class VaktTjeneste : AccessibilityService() {
     private var varHjemme = false
     /** Tidstyven som har et ubesvart spørsmål (f.eks. hvis et spill åpnet noe annet over det). */
     private var ventendeSporsmaal: String? = null
+    private var svartIMorgenfri = false
+
+    private fun erMorgenfri(): Boolean = Innstillinger.morgenfri(this) && Dagbok.erMorgenfri(this)
     private var forlotTid = 0L
     private var oktStart = 0L
     private var svarteNei = false
@@ -81,6 +88,7 @@ class VaktTjeneste : AccessibilityService() {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> if (naaPakke != null) forlat()
                 Intent.ACTION_USER_PRESENT -> handler.postDelayed({
+                    Dagbok.registrerMorgen(this@VaktTjeneste)
                     sjekkOppdatering()
                     try {
                         if (Bruk.harTilgang(this@VaktTjeneste)) Bruk.idag(this@VaktTjeneste).forgrunn?.let { byttTil(it) }
@@ -130,8 +138,41 @@ class VaktTjeneste : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null || e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pakke = e.packageName?.toString() ?: return
-        if (pakke in ignorer) return
+        if (pakke in ignorer) { logg("$pakke (ignorert)"); return }
+        val naa = naaPakke
+        if (naa != null && pakke != naa && pakke !in hjemApper &&
+            Kategori.forPakke(this, pakke) == null && Bruk.harTilgang(this)
+        ) {
+            // Et vindu fra en annen app (f.eks. en popup). Sjekk om tidstyven fortsatt er appen som er åpen.
+            handler.removeCallbacks(bekreftForlat)
+            ventendeBytte = pakke
+            handler.postDelayed(bekreftForlat, 1000)
+            logg("$pakke (sjekker)")
+            return
+        }
+        handler.removeCallbacks(bekreftForlat)
+        logg(pakke)
         byttTil(pakke)
+    }
+
+    private var ventendeBytte: String? = null
+    private val bekreftForlat = Runnable {
+        val ny = ventendeBytte ?: return@Runnable
+        ventendeBytte = null
+        val forgrunn = try { Bruk.idag(this).forgrunn } catch (e: Exception) { null }
+        if (forgrunn != null && forgrunn == naaPakke) {
+            logg("$ny var bare en popup over ${Kategori.appNavn(this, forgrunn)}")
+        } else {
+            byttTil(forgrunn ?: ny)
+        }
+    }
+
+    private fun logg(tekst: String) {
+        val tid = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        synchronized(LOGG) {
+            LOGG.addFirst("$tid  $tekst")
+            while (LOGG.size > 25) LOGG.removeLast()
+        }
     }
 
     private fun byttTil(pakke: String) {
@@ -149,14 +190,15 @@ class VaktTjeneste : AccessibilityService() {
         varHjemme = false
         naaPakke = pakke
         naaKat = k
-        if (sammeOkt && ventendeSporsmaal == pakke) {
+        if (sammeOkt && (ventendeSporsmaal == pakke || (erMorgenfri() && !svartIMorgenfri))) {
             visSporsmaal(pakke, k, Dagbok.aapninger(this, k))
         } else if (!sammeOkt) {
             oktStart = naa
             svarteNei = false
             sistPaaminnelse = naa
+            svartIMorgenfri = false
             val gang = Dagbok.registrerAapning(this, k)
-            if (Innstillinger.spoerVedAapning(this)) visSporsmaal(pakke, k, gang)
+            if (Innstillinger.spoerVedAapning(this) || erMorgenfri()) visSporsmaal(pakke, k, gang)
         }
         handler.removeCallbacks(sjekkOppgave)
         handler.postDelayed(sjekkOppgave, SJEKK_MS)
@@ -180,6 +222,7 @@ class VaktTjeneste : AccessibilityService() {
         fjernBanner()
 
         val info = StringBuilder("$gang. gang du åpner ${k.navn} i dag")
+        if (erMorgenfri()) info.insert(0, "Morgenfri: de første 30 minuttene av dagen.\n")
         if (Bruk.harTilgang(this)) {
             val brukt = try { Bruk.idag(this).minutter(k) } catch (e: Exception) { 0 }
             val grense = Innstillinger.grense(this, k)
@@ -195,13 +238,15 @@ class VaktTjeneste : AccessibilityService() {
             addView(ui.tekst(info, 15f, farge = ui.farge(R.color.tekst2)))
             addView(ui.mellomrom(22))
             addView(ui.knapp("Ja, noe fornuftig") {
-                svarteNei = false
+                svarteNei = erMorgenfri() // i morgenfri kommer påminnelsen uansett svar
+                svartIMorgenfri = erMorgenfri()
                 ventendeSporsmaal = null
                 fjernSporsmaal()
             }.vent().fullBredde())
             addView(ui.mellomrom(10))
             addView(ui.knapp("Nei, bare tidsfordriv", fylt = false) {
-                svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste)
+                svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste) || erMorgenfri()
+                svartIMorgenfri = erMorgenfri()
                 sistPaaminnelse = System.currentTimeMillis()
                 ventendeSporsmaal = null
                 fjernSporsmaal()
@@ -249,7 +294,8 @@ class VaktTjeneste : AccessibilityService() {
             wm.addView(rot, p)
             rot.requestFocus()
             sporsmaal = rot
-            if (Innstillinger.pustepause(this)) startPustepause(rot)
+            if (erMorgenfri()) startPustepause(rot, MORGEN_PUSTEPAUSE_S)
+            else if (Innstillinger.pustepause(this)) startPustepause(rot, PUSTEPAUSE_S)
         } catch (e: Exception) { }
     }
 
@@ -328,6 +374,8 @@ class VaktTjeneste : AccessibilityService() {
 
     private fun lukkApp() {
         ventendeSporsmaal = null
+        if (naaPakke != null) forlat()
+        sistPakke = null // åpner du appen igjen, blir du spurt på nytt
         fjernSporsmaal()
         fjernBanner()
         performGlobalAction(GLOBAL_ACTION_HOME)
@@ -361,7 +409,7 @@ class VaktTjeneste : AccessibilityService() {
         val k = naaKat ?: return
         val naa = System.currentTimeMillis()
 
-        if (svarteNei && Innstillinger.paaminnVedNei(this) && naa - sistPaaminnelse >= PAAMINN_NEI_MS && sporsmaal == null) {
+        if (svarteNei && (Innstillinger.paaminnVedNei(this) || erMorgenfri()) && naa - sistPaaminnelse >= PAAMINN_NEI_MS && sporsmaal == null) {
             val min = ((naa - oktStart) / 60_000L).coerceAtLeast(1)
             visPaaminnelse(k.navn, "$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
             sistPaaminnelse = naa
@@ -398,12 +446,12 @@ class VaktTjeneste : AccessibilityService() {
     }
 
     /** Knappene merket med vent() er grået ut og teller ned før de kan trykkes. */
-    private fun startPustepause(rot: View) {
+    private fun startPustepause(rot: View, sekunder: Int) {
         val knapper = ArrayList<TextView>()
         ventKnapper(rot, knapper)
         val tekster = knapper.map { it.text }
         knapper.forEach { it.isEnabled = false; it.alpha = 0.45f }
-        var igjen = PUSTEPAUSE_S
+        var igjen = sekunder
         val tikk = object : Runnable {
             override fun run() {
                 if (sporsmaal !== rot) return

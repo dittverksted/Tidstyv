@@ -126,6 +126,10 @@ object Innstillinger {
     fun pustepause(ctx: Context): Boolean = prefs(ctx).getBoolean("pustepause", true)
     fun settPustepause(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("pustepause", paa).apply()
 
+    /** Strengere de første 30 minuttene etter første opplåsing om morgenen. */
+    fun morgenfri(ctx: Context): Boolean = prefs(ctx).getBoolean("morgenfri", true)
+    fun settMorgenfri(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("morgenfri", paa).apply()
+
     /** Si fra ved 80 % av grensen og når grensen er nådd. */
     fun grenseVarsler(ctx: Context): Boolean = prefs(ctx).getBoolean("grense_varsler", true)
     fun settGrenseVarsler(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("grense_varsler", paa).apply()
@@ -147,6 +151,21 @@ object Dagbok {
         val n = p.getInt("aapnet_${k.id}", 0) + 1
         p.edit().putInt("aapnet_${k.id}", n).apply()
         return n
+    }
+
+    private const val MORGENFRI_MS = 30 * 60_000L
+
+    /** Første opplåsing etter kl. 04 starter dagens morgenfri. */
+    fun registrerMorgen(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getLong("morgen_start", 0L) != 0L) return
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < 4) return
+        p.edit().putLong("morgen_start", System.currentTimeMillis()).apply()
+    }
+
+    fun erMorgenfri(ctx: Context): Boolean {
+        val start = prefs(ctx).getLong("morgen_start", 0L)
+        return start != 0L && System.currentTimeMillis() - start < MORGENFRI_MS
     }
 
     fun flagg(ctx: Context, navn: String): Boolean = prefs(ctx).getBoolean(navn, false)
