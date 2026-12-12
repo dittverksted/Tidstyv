@@ -117,7 +117,7 @@ class VaktTjeneste : AccessibilityService() {
         hjemApper += "com.samsung.android.game.gamehome"
         try {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.inputMethodList.forEach { ignorer += it.packageName }
+            imm.enabledInputMethodList.forEach { ignorer += it.packageName }
         } catch (e: Exception) { }
         registerReceiver(skjermMottaker, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -138,7 +138,10 @@ class VaktTjeneste : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null || e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pakke = e.packageName?.toString() ?: return
-        if (pakke in ignorer) { logg("$pakke (ignorert)"); return }
+        // En tidstyv blir aldri ignorert, selv om den også har et tastatur (som Snapchat).
+        if (pakke in ignorer && (pakke == packageName || Kategori.forPakke(this, pakke) == null)) {
+            logg("$pakke (ignorert)"); return
+        }
         val naa = naaPakke
         if (naa != null && pakke != naa && pakke !in hjemApper &&
             Kategori.forPakke(this, pakke) == null && Bruk.harTilgang(this)
