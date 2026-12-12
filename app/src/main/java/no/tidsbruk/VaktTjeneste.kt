@@ -30,13 +30,8 @@ class VaktTjeneste : AccessibilityService() {
 
     companion object {
         /** Kommer du tilbake til samme app innen denne tiden, regnes det som samme økt. */
-        private const val SAMME_OKT_MS = 10_000L
-        private const val PAAMINN_NEI_MS = 2 * 60_000L
-        private const val GJENTA_OVER_GRENSEN_MS = 10 * 60_000L
         private const val SJEKK_MS = 10_000L
         private const val BANNER_VARIGHET_MS = 12_000L
-        private const val PUSTEPAUSE_S = 5
-        private const val MORGEN_PUSTEPAUSE_S = 15
 
         /** Siste hendelser, til feilsøking i appen. */
         val LOGG = java.util.ArrayDeque<String>()
@@ -65,7 +60,25 @@ class VaktTjeneste : AccessibilityService() {
     private var ventendeSporsmaal: String? = null
     private var svartIMorgenfri = false
 
-    private fun erMorgenfri(): Boolean = Innstillinger.morgenfri(this) && Dagbok.erMorgenfri(this)
+    /** Morgenfri eller fokusøkt: strengere regler. */
+    private fun erMorgenfri(): Boolean =
+        (Innstillinger.morgenfri(this) && Dagbok.erMorgenfri(this)) || Innstillinger.erFokus(this)
+
+    private fun strengTekst(): String? = when {
+        Innstillinger.erFokus(this) -> {
+            val min = ((Innstillinger.fokusSlutt(this) - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
+            "Fokusøkt: $min min igjen."
+        }
+        Innstillinger.morgenfri(this) && Dagbok.erMorgenfri(this) ->
+            "Morgenfri: de første ${Innstillinger.tall(this, Tall.MORGENFRI)} minuttene av dagen."
+        else -> null
+    }
+
+    private fun ms(t: Tall): Long = Innstillinger.tall(this, t) * when (t.enhet) { "min" -> 60_000L; "sek" -> 1000L; else -> 1L }
+
+    /** Appen du sist valgte «Lukk appen» i, og når. */
+    private var lukketPakke: String? = null
+    private var lukketTid = 0L
     private var forlotTid = 0L
     private var oktStart = 0L
     private var svarteNei = false
@@ -89,7 +102,8 @@ class VaktTjeneste : AccessibilityService() {
                 Intent.ACTION_SCREEN_OFF -> if (naaPakke != null) forlat()
                 Intent.ACTION_USER_PRESENT -> handler.postDelayed({
                     Dagbok.registrerMorgen(this@VaktTjeneste)
-                    sjekkOppdatering()
+                    try { Historikk.lagreIdag(this@VaktTjeneste) } catch (e: Exception) { }
+                    if (Historikk.boerViseRapport(this@VaktTjeneste)) visRapport() else sjekkOppdatering()
                     try {
                         if (Bruk.harTilgang(this@VaktTjeneste)) Bruk.idag(this@VaktTjeneste).forgrunn?.let { byttTil(it) }
                     } catch (e: Exception) { }
@@ -189,11 +203,19 @@ class VaktTjeneste : AccessibilityService() {
         if (naaPakke != null) forlat()
 
         val naa = System.currentTimeMillis()
-        val sammeOkt = pakke == sistPakke && naa - forlotTid < SAMME_OKT_MS
+        val sammeOkt = pakke == sistPakke && naa - forlotTid < ms(Tall.SAMME_OKT)
+        val nyligLukket = pakke == lukketPakke && naa - lukketTid < ms(Tall.SAMME_OKT)
         varHjemme = false
         naaPakke = pakke
         naaKat = k
-        if (sammeOkt && (ventendeSporsmaal == pakke || (erMorgenfri() && !svartIMorgenfri))) {
+        if (nyligLukket) {
+            // Du valgte nettopp å lukke denne appen: husk valget til tiden er ute.
+            oktStart = naa
+            svarteNei = false
+            sistPaaminnelse = naa
+            svartIMorgenfri = false
+            visNektet(pakke, k, lukketTid + ms(Tall.SAMME_OKT))
+        } else if (sammeOkt && (ventendeSporsmaal == pakke || (erMorgenfri() && !svartIMorgenfri))) {
             visSporsmaal(pakke, k, Dagbok.aapninger(this, k))
         } else if (!sammeOkt) {
             oktStart = naa
@@ -208,6 +230,7 @@ class VaktTjeneste : AccessibilityService() {
     }
 
     private fun forlat() {
+        handler.post { try { Historikk.lagreIdag(this) } catch (e: Exception) { } }
         sistPakke = naaPakke
         forlotTid = System.currentTimeMillis()
         naaPakke = null
@@ -225,7 +248,7 @@ class VaktTjeneste : AccessibilityService() {
         fjernBanner()
 
         val info = StringBuilder("$gang. gang du åpner ${k.navn} i dag")
-        if (erMorgenfri()) info.insert(0, "Morgenfri: de første 30 minuttene av dagen.\n")
+        strengTekst()?.let { info.insert(0, "$it\n") }
         if (Bruk.harTilgang(this)) {
             val brukt = try { Bruk.idag(this).minutter(k) } catch (e: Exception) { 0 }
             val grense = Innstillinger.grense(this, k)
@@ -249,6 +272,7 @@ class VaktTjeneste : AccessibilityService() {
             addView(ui.mellomrom(10))
             addView(ui.knapp("Nei, bare tidsfordriv", fylt = false) {
                 svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste) || erMorgenfri()
+                Dagbok.registrerNei(this@VaktTjeneste)
                 svartIMorgenfri = erMorgenfri()
                 sistPaaminnelse = System.currentTimeMillis()
                 ventendeSporsmaal = null
@@ -297,8 +321,8 @@ class VaktTjeneste : AccessibilityService() {
             wm.addView(rot, p)
             rot.requestFocus()
             sporsmaal = rot
-            if (erMorgenfri()) startPustepause(rot, MORGEN_PUSTEPAUSE_S)
-            else if (Innstillinger.pustepause(this)) startPustepause(rot, PUSTEPAUSE_S)
+            if (erMorgenfri()) startPustepause(rot, Innstillinger.tall(this, Tall.STRENG_PAUSE))
+            else if (Innstillinger.pustepause(this)) startPustepause(rot, Innstillinger.tall(this, Tall.PUSTEPAUSE))
         } catch (e: Exception) { }
     }
 
@@ -377,11 +401,72 @@ class VaktTjeneste : AccessibilityService() {
 
     private fun lukkApp() {
         ventendeSporsmaal = null
+        (naaPakke ?: sistPakke)?.let { p ->
+            val naa = System.currentTimeMillis()
+            // Trykker du «Lukk appen» på nektet-skjermen, forlenges ikke tiden.
+            if (p != lukketPakke || naa - lukketTid >= ms(Tall.SAMME_OKT)) {
+                lukketPakke = p
+                lukketTid = naa
+            }
+        }
         if (naaPakke != null) forlat()
         sistPakke = null // åpner du appen igjen, blir du spurt på nytt
         fjernSporsmaal()
         fjernBanner()
         performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    // ---------- Nektet etter «Lukk appen» ----------
+
+    private fun visNektet(pakke: String, k: Kategori, aapnesKl: Long) {
+        val navn = Kategori.appNavn(this, pakke)
+        val nedtelling = ui.tekst("", 15f, farge = ui.farge(R.color.tekst2))
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst(navn.uppercase(), 13f, fet = true, farge = ui.farge(R.color.aksent)))
+            addView(ui.mellomrom(6))
+            addView(ui.tekst("Du valgte nettopp å lukke $navn", 24f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(nedtelling)
+            addView(ui.mellomrom(22))
+            addView(ui.knapp("Lukk appen") { lukkApp() }.fullBredde())
+        }
+        visDekkende(kort)
+        val rot = sporsmaal ?: return
+        val tikk = object : Runnable {
+            override fun run() {
+                if (sporsmaal !== rot) return
+                val igjen = ((aapnesKl - System.currentTimeMillis() + 999) / 1000).toInt()
+                if (igjen <= 0) {
+                    lukketPakke = null
+                    visSporsmaal(pakke, k, Dagbok.registrerAapning(this@VaktTjeneste, k))
+                    return
+                }
+                nedtelling.text = "Valget ditt gjelder i $igjen sekunder til. Deretter kan du velge på nytt."
+                handler.postDelayed(this, 1000)
+            }
+        }
+        tikk.run()
+    }
+
+    // ---------- Ukesrapport ----------
+
+    private fun visRapport() {
+        if (naaPakke != null) return
+        val uke = Historikk.sisteUke(this)
+        if (uke.dager.isEmpty()) return
+        Historikk.merkRapportVist(this)
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst("UKESRAPPORT", 13f, fet = true, farge = ui.farge(R.color.aksent)))
+            addView(ui.mellomrom(6))
+            addView(ui.tekst(Historikk.timer(uke.minutter), 34f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(ui.tekst(Historikk.rapportTekst(uke), 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(22))
+            addView(ui.knapp("Ferdig") { fjernSporsmaal() }.fullBredde())
+        }
+        visDekkende(kort)
     }
 
     // ---------- Ny versjon ----------
@@ -412,7 +497,7 @@ class VaktTjeneste : AccessibilityService() {
         val k = naaKat ?: return
         val naa = System.currentTimeMillis()
 
-        if (svarteNei && (Innstillinger.paaminnVedNei(this) || erMorgenfri()) && naa - sistPaaminnelse >= PAAMINN_NEI_MS && sporsmaal == null) {
+        if (svarteNei && (Innstillinger.paaminnVedNei(this) || erMorgenfri()) && naa - sistPaaminnelse >= ms(Tall.PAAMINN_NEI) && sporsmaal == null) {
             val min = ((naa - oktStart) / 60_000L).coerceAtLeast(1)
             visPaaminnelse(k.navn, "$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
             sistPaaminnelse = naa
@@ -429,11 +514,11 @@ class VaktTjeneste : AccessibilityService() {
                 sistOverGrensen = naa
                 visPaaminnelse(k.navn, "Dagens grense er nådd", "Du har brukt $brukt av $grense min i dag.")
             }
-            brukt >= grense && naa - sistOverGrensen >= GJENTA_OVER_GRENSEN_MS -> {
+            brukt >= grense && naa - sistOverGrensen >= ms(Tall.OVER_GRENSEN) -> {
                 sistOverGrensen = naa
                 visPaaminnelse(k.navn, "Fortsatt på ${k.navn}", "$brukt min i dag, ${brukt - grense} min over grensen din på $grense min.")
             }
-            brukt < grense && brukt * 10 >= grense * 8 && !Dagbok.flagg(this, "snart_${k.id}") -> {
+            brukt < grense && brukt * 100 >= grense * Innstillinger.tall(this, Tall.SNART) && !Dagbok.flagg(this, "snart_${k.id}") -> {
                 Dagbok.settFlagg(this, "snart_${k.id}")
                 visPaaminnelse(k.navn, "Snart brukt opp", "$brukt av $grense min brukt i dag. ${grense - brukt} min igjen.")
             }

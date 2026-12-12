@@ -104,8 +104,30 @@ data class Kategori(val id: String, val navn: String, val standardMinutter: Int)
     }
 }
 
+/** Alle tider og tall i reglene, som kan endres i appen. */
+enum class Tall(val noekkel: String, val standard: Int, val min: Int, val maks: Int, val steg: Int, val enhet: String, val tittel: String) {
+    SAMME_OKT("t_samme_okt", 10, 0, 120, 5, "sek", "Samme økt hvis du er tilbake innen"),
+    PAAMINN_NEI("t_paaminn_nei", 2, 1, 30, 1, "min", "Påminnelse etter nei-svar, hvert"),
+    PUSTEPAUSE("t_pustepause", 5, 1, 30, 1, "sek", "Pustepause"),
+    MORGENFRI("t_morgenfri", 30, 5, 180, 5, "min", "Lengde på morgenfri"),
+    STRENG_PAUSE("t_streng_pause", 15, 1, 60, 1, "sek", "Pustepause i morgenfri og fokusøkt"),
+    FOKUS("t_fokus", 25, 5, 240, 5, "min", "Lengde på fokusøkt"),
+    SNART("t_snart", 80, 50, 95, 5, "%", "Varsel når du har brukt"),
+    OVER_GRENSEN("t_over_grensen", 10, 1, 60, 1, "min", "Påminnelse over grensen, hvert"),
+}
+
 /** Lagrede innstillinger. */
 object Innstillinger {
+    fun tall(ctx: Context, t: Tall): Int = prefs(ctx).getInt(t.noekkel, t.standard)
+    fun settTall(ctx: Context, t: Tall, verdi: Int) = prefs(ctx).edit().putInt(t.noekkel, verdi.coerceIn(t.min, t.maks)).apply()
+
+    /** Når en fokusøkt slutter (0 = ingen). */
+    fun fokusSlutt(ctx: Context): Long = prefs(ctx).getLong("fokus_slutt", 0L)
+    fun startFokus(ctx: Context) = prefs(ctx).edit()
+        .putLong("fokus_slutt", System.currentTimeMillis() + tall(ctx, Tall.FOKUS) * 60_000L).apply()
+    fun stoppFokus(ctx: Context) = prefs(ctx).edit().putLong("fokus_slutt", 0L).apply()
+    fun erFokus(ctx: Context): Boolean = System.currentTimeMillis() < fokusSlutt(ctx)
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("innstillinger", Context.MODE_PRIVATE)
 
     fun grense(ctx: Context, k: Kategori): Int = prefs(ctx).getInt("grense_${k.id}", k.standardMinutter)
@@ -153,8 +175,6 @@ object Dagbok {
         return n
     }
 
-    private const val MORGENFRI_MS = 30 * 60_000L
-
     /** Første opplåsing etter kl. 04 starter dagens morgenfri. */
     fun registrerMorgen(ctx: Context) {
         val p = prefs(ctx)
@@ -165,8 +185,18 @@ object Dagbok {
 
     fun erMorgenfri(ctx: Context): Boolean {
         val start = prefs(ctx).getLong("morgen_start", 0L)
-        return start != 0L && System.currentTimeMillis() - start < MORGENFRI_MS
+        return start != 0L && System.currentTimeMillis() - start < Innstillinger.tall(ctx, Tall.MORGENFRI) * 60_000L
     }
+
+    fun registrerNei(ctx: Context) {
+        val p = prefs(ctx)
+        p.edit().putInt("nei", p.getInt("nei", 0) + 1).apply()
+    }
+
+    fun antallNei(ctx: Context): Int = prefs(ctx).getInt("nei", 0)
+
+    fun totaltAapnet(ctx: Context): Int =
+        prefs(ctx).all.filterKeys { it.startsWith("aapnet_") }.values.sumOf { (it as? Int) ?: 0 }
 
     fun flagg(ctx: Context, navn: String): Boolean = prefs(ctx).getBoolean(navn, false)
     fun settFlagg(ctx: Context, navn: String) = prefs(ctx).edit().putBoolean(navn, true).apply()

@@ -13,6 +13,10 @@ Facebook, Snapchat, VG, Chrome og spill. Appen blokkerer ingenting. Den sender b
 - **Pustepause:** Ja/Nei og «Fortsett likevel» blir aktive først etter 5 sekunder. «Lukk appen» virker alltid.
 - **Velg tidstyver selv:** Legg til apper som TikTok eller YouTube (hver får sin egen grense), eller fjern apper som er valgt automatisk.
 - **Morgenfri:** de første 30 minuttene etter at du låser opp om morgenen kommer spørsmålet alltid, med 15 sekunders pause og påminnelse hvert 2. minutt.
+- **«Lukk appen» huskes:** åpner du appen igjen innen 10 sekunder, får du bare en nedtelling og «Lukk appen».
+- **Fokusøkt:** start en økt (25 min som standard) der alle tidstyver har strenge regler.
+- **Ukesrapport:** søndag kveld får du en oppsummering av uken. Siste 7 dager vises også i appen.
+- **Alle tider kan endres:** trykk på en regel i appen.
 - Du kan slå hver funksjon av og på i appen.
 - Følger telefonens mørke eller lyse modus, og bruker fargene fra bakgrunnsbildet på Android 12 og nyere.
 - Ingen faste varsler. Alt lagres bare på telefonen, og appen blokkerer aldri noe.
