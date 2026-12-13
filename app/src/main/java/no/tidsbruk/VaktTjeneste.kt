@@ -290,7 +290,7 @@ class VaktTjeneste : AccessibilityService() {
                 svartIMorgenfri = erMorgenfri()
                 sistPaaminnelse = System.currentTimeMillis()
                 ventendeSporsmaal = null
-                fjernSporsmaal()
+                velgGrunn()
             }.vent().fullBredde())
             addView(ui.mellomrom(6))
             addView(ui.tekst("Lukk appen", 15f, fet = true, farge = ui.farge(R.color.tekst2)).apply {
@@ -453,7 +453,7 @@ class VaktTjeneste : AccessibilityService() {
                 svartIMorgenfri = erMorgenfri()
                 sistPaaminnelse = System.currentTimeMillis()
                 ventendeSporsmaal = null
-                fjernSporsmaal()
+                velgGrunn()
             }.vent().fullBredde())
         }
         tvingPause = true
@@ -462,6 +462,33 @@ class VaktTjeneste : AccessibilityService() {
     }
 
     private var tvingPause = false
+
+    /** Etter nei: hvorfor åpnet du appen? Lagres for mønstrene under Statistikk. */
+    private fun velgGrunn() {
+        val grunner = listOf("Kjedsomhet", "Vane", "Varsel", "Nyttig")
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst("Hvorfor åpnet du?", 24f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(ui.tekst("Svaret ditt hjelper deg å se mønstre under Statistikk.", 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(18))
+            grunner.forEachIndexed { i, g ->
+                if (i > 0) addView(ui.mellomrom(8))
+                addView(ui.knapp(g, fylt = false) {
+                    Dagbok.registrerGrunn(this@VaktTjeneste, g)
+                    handler.post { try { Historikk.lagreIdag(this@VaktTjeneste) } catch (e: Exception) { } }
+                    fjernSporsmaal()
+                }.fullBredde())
+            }
+            addView(ui.mellomrom(6))
+            addView(ui.tekst("Hopp over", 15f, fet = true, farge = ui.farge(R.color.tekst2)).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, ui.dp(12), 0, ui.dp(4))
+                setOnClickListener { fjernSporsmaal() }
+            }.fullBredde())
+        }
+        visDekkende(kort)
+    }
 
     // ---------- Nektet etter «Lukk appen» ----------
 

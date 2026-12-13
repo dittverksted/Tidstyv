@@ -149,6 +149,11 @@ class InstallMottaker : BroadcastReceiver() {
             else -> {
                 val melding = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "ukjent årsak"
                 Toast.makeText(ctx, "Oppdateringen ble ikke installert: $melding", Toast.LENGTH_LONG).show()
+                try {
+                    ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(MainActivity.EKSTRA_FEIL, melding))
+                } catch (e: Exception) { }
             }
         }
     }

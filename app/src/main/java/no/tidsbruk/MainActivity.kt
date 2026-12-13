@@ -19,10 +19,13 @@ class MainActivity : Activity() {
 
     companion object {
         const val EKSTRA_OPPDATER = "oppdater"
+        const val EKSTRA_FEIL = "feil"
     }
 
     private lateinit var ui: Ui
     private lateinit var innhold: LinearLayout
+    private lateinit var rulle: ScrollView
+    private lateinit var faneLinje: LinearLayout
     private var venterPaaInstallasjon: NyVersjon? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,16 +35,49 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(18), ui.dp(28), ui.dp(18), ui.dp(36))
         }
-        setContentView(ScrollView(this).apply {
+        rulle = ScrollView(this).apply {
             isFillViewport = true
             addView(innhold)
+        }
+        faneLinje = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(ui.farge(R.color.kort))
+            setPadding(0, ui.dp(6), 0, ui.dp(8))
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(rulle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(View(this@MainActivity).apply { setBackgroundColor(ui.farge(R.color.skille)) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+            addView(faneLinje)
         })
+        visFeil(intent)
         if (intent?.getBooleanExtra(EKSTRA_OPPDATER, false) == true) seEtterOppdatering(manuelt = true)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent?.getBooleanExtra(EKSTRA_OPPDATER, false) == true) seEtterOppdatering(manuelt = true)
+        visFeil(intent)
+    }
+
+    /** Viser en tydelig feilmelding hvis en oppdatering ble stoppet. */
+    private fun visFeil(i: Intent?) {
+        val feil = i?.getStringExtra(EKSTRA_FEIL) ?: return
+        i.removeExtra(EKSTRA_FEIL)
+        oppdateringFeilet(feil)
+    }
+
+    private fun oppdateringFeilet(feil: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Oppdateringen ble stoppet")
+            .setMessage("Android sa: «$feil».\n\nOfte er det Play Protect som stopper apper som bruker Tilgjengelighet. " +
+                "Slå av «Skann apper med Play Protect» en liten stund, eller last ned den nye versjonen i nettleseren og installer den oppå.")
+            .setPositiveButton("Last ned i nettleseren") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dittverksted/Tidstyv/releases/latest")))
+            }
+            .setNegativeButton("Lukk", null)
+            .show()
     }
 
     override fun onResume() {
@@ -58,8 +94,25 @@ class MainActivity : Activity() {
 
     // ---------------- Tegning ----------------
 
+    /** Valgt fane: 0 = I dag, 1 = Statistikk, 2 = Innstillinger. */
+    private var fane = 0
+
     private fun tegn() {
         innhold.removeAllViews()
+        when (fane) {
+            0 -> tegnIdag()
+            1 -> tegnStatistikk()
+            else -> tegnInnstillinger()
+        }
+        tegnFaner()
+    }
+
+    private fun tittel(s: String) = ui.tekst(s, 34f).apply {
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8))
+    }
+
+    private fun tegnIdag() {
         val harBruk = Bruk.harTilgang(this)
         val vaktPaa = VaktTjeneste.erPaa(this)
         val bruk = if (harBruk) Bruk.idag(this) else null
@@ -67,16 +120,16 @@ class MainActivity : Activity() {
         val aapninger = grupper.sumOf { Dagbok.aapninger(this, it) }
 
         // Toppen
-        innhold.addView(ui.tekst("Tidsbruk", 34f).apply {
+        innhold.addView(ui.tekst("I dag", 34f).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8))
         })
         innhold.addView(ui.kort(toppmarg = 4).apply {
-            addView(ui.tekst("I dag", 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.tekst("Tid på tidstyver", 15f, farge = ui.farge(R.color.tekst2)))
             addView(ui.tekst(if (bruk != null) Historikk.timer(bruk.totaltMinutter()) else "–", 40f).apply {
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
-            addView(ui.tekst("på tidstyver · åpnet $aapninger ${if (aapninger == 1) "gang" else "ganger"}", 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.tekst("åpnet $aapninger ${if (aapninger == 1) "gang" else "ganger"}", 15f, farge = ui.farge(R.color.tekst2)))
         })
 
         // Oppsett
@@ -120,19 +173,8 @@ class MainActivity : Activity() {
             }
         })
 
-        // Siste 7 dager
-        try { Historikk.lagreIdag(this) } catch (e: Exception) { }
-        val uke = Historikk.sisteUke(this)
-        if (uke.dager.size >= 2) {
-            innhold.addView(ui.kort().apply {
-                addView(ui.tekst("Siste 7 dager", 17f, fet = true))
-                addView(ui.mellomrom(4))
-                addView(ui.tekst(Historikk.rapportTekst(uke), 14f, farge = ui.farge(R.color.tekst2)))
-            })
-        }
-
         // Kategorier
-        innhold.addView(overskrift("I dag"))
+        innhold.addView(overskrift("Tidstyver"))
         for (k in grupper) innhold.addView(kategoriKort(k, bruk))
         innhold.addView(ui.knapp("Velg tidstyver", fylt = false) {
             startActivity(Intent(this, VelgActivity::class.java))
@@ -140,9 +182,32 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         })
 
+    }
+
+    private fun tegnStatistikk() {
+        innhold.addView(tittel("Statistikk"))
+        // Siste 7 dager
+        try { Historikk.lagreIdag(this) } catch (e: Exception) { }
+        val uke = Historikk.sisteUke(this)
+        if (uke.dager.isNotEmpty()) {
+            innhold.addView(ui.kort().apply {
+                addView(ui.tekst("Siste 7 dager", 17f, fet = true))
+                addView(ui.mellomrom(4))
+                addView(ui.tekst(Historikk.rapportTekst(uke), 14f, farge = ui.farge(R.color.tekst2)))
+            })
+        }
+
+        innhold.addView(overskrift("Kalender"))
+        innhold.addView(kalenderKort())
+        innhold.addView(overskrift("Hvorfor åpnet du?"))
+        innhold.addView(grunnKort())
+    }
+
+    private fun tegnInnstillinger() {
+        innhold.addView(tittel("Innstillinger"))
         // Innstillinger
         val t = { x: Tall -> Innstillinger.tall(this, x) }
-        innhold.addView(overskrift("Innstillinger"))
+        innhold.addView(overskrift("Regler"))
         innhold.addView(ui.tekst("Trykk på en regel for å endre tidene.", 13f, farge = ui.farge(R.color.tekst2)).apply {
             setPadding(ui.dp(4), 0, 0, ui.dp(8))
         })
@@ -192,6 +257,13 @@ class MainActivity : Activity() {
             if (slettet.isNotEmpty()) setOnClickListener { Innstillinger.gjenopprettAlle(this@MainActivity); tegn() }
         })
 
+        innhold.addView(overskrift("Tidstyver"))
+        innhold.addView(ui.kort(toppmarg = 0).apply {
+            addView(ui.rad(
+                ui.vekt(ui.tekst("Velg hvilke apper som er tidstyver", 17f)),
+                ui.tekst("›", 22f, farge = ui.farge(R.color.tekst2)),
+            ).apply { setOnClickListener { startActivity(Intent(this@MainActivity, VelgActivity::class.java)) } })
+        })
         // Feilsøking: siste apper tjenesten så
         val logg = synchronized(VaktTjeneste.LOGG) { VaktTjeneste.LOGG.toList() }
         if (logg.isNotEmpty() && Innstillinger.visFeilsoking(this)) {
@@ -217,6 +289,93 @@ class MainActivity : Activity() {
                 setOnClickListener { Innstillinger.settVisFeilsoking(this@MainActivity, !vis); tegn() }
             })
         })
+    }
+
+    private fun tegnFaner() {
+        faneLinje.removeAllViews()
+        val faner = listOf(
+            Triple("I dag", R.drawable.ic_fane_idag, 0),
+            Triple("Statistikk", R.drawable.ic_fane_stat, 1),
+            Triple("Innstillinger", R.drawable.ic_fane_innst, 2),
+        )
+        for ((navn, ikon, nr) in faner) {
+            val farge = ui.farge(if (nr == fane) R.color.aksent else R.color.tekst2)
+            faneLinje.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(android.widget.ImageView(this@MainActivity).apply {
+                    setImageResource(ikon)
+                    setColorFilter(farge)
+                }, LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)))
+                addView(ui.tekst(navn, 11f, farge = farge).apply { gravity = Gravity.CENTER })
+                setOnClickListener {
+                    if (fane != nr) { fane = nr; tegn(); rulle.scrollTo(0, 0) }
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    /** De siste 28 dagene: grønn = under alle grensene, rød = over en grense, grå = ingen data. */
+    private fun kalenderKort(): View = ui.kort(toppmarg = 0).apply {
+        val dager = Historikk.sisteDager(this@MainActivity, 28)
+        val ukedager = listOf("M", "T", "O", "T", "F", "L", "S")
+        addView(LinearLayout(this@MainActivity).apply {
+            ukedager.forEach { d ->
+                addView(ui.tekst(d, 12f, farge = ui.farge(R.color.tekst2)).apply { gravity = Gravity.CENTER },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        })
+        val c = java.util.Calendar.getInstance()
+        c.add(java.util.Calendar.DAY_OF_YEAR, -27)
+        // Rykk tilbake til mandag, så kolonnene stemmer
+        val forskyv = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        c.add(java.util.Calendar.DAY_OF_YEAR, -forskyv)
+        val fmt = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val idag = fmt.format(java.util.Date())
+        var rad: LinearLayout? = null
+        var antallOk = 0
+        for (i in 0 until 28 + forskyv) {
+            if (i % 7 == 0) {
+                rad = LinearLayout(this@MainActivity).apply { setPadding(0, ui.dp(6), 0, 0) }
+                addView(rad)
+            }
+            val dato = fmt.format(c.time)
+            val dag = dager[dato]
+            val (bak, tekstFarge) = when {
+                dag?.ok == true -> { antallOk++; ui.farge(R.color.gronn) to android.graphics.Color.WHITE }
+                dag?.ok == false -> ui.farge(R.color.over) to android.graphics.Color.WHITE
+                else -> ui.farge(R.color.spor) to ui.farge(R.color.tekst2)
+            }
+            val celle = ui.tekst(if (dag?.ok == true) "✓" else c.get(java.util.Calendar.DAY_OF_MONTH).toString(), 13f,
+                fet = dato == idag, farge = tekstFarge).apply {
+                gravity = Gravity.CENTER
+                background = ui.rund(bak, 16)
+            }
+            rad!!.addView(android.widget.FrameLayout(this@MainActivity).apply {
+                addView(celle, android.widget.FrameLayout.LayoutParams(ui.dp(32), ui.dp(32), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(0, ui.dp(36), 1f))
+            c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        addView(ui.mellomrom(10))
+        addView(ui.tekst("$antallOk dager under alle grensene de siste 4 ukene. Grønn = under grensene, rød = over.", 13f,
+            farge = ui.farge(R.color.tekst2)))
+    }
+
+    /** Hvorfor du åpnet tidstyver (når du svarte nei), siste 7 dager. */
+    private fun grunnKort(): View = ui.kort(toppmarg = 0).apply {
+        val grunner = Historikk.grunnerSisteUke(this@MainActivity)
+        val sum = grunner.values.sum()
+        if (sum == 0) {
+            addView(ui.tekst("Når du svarer nei, kan du velge hvorfor du åpnet appen. Mønstrene vises her.", 14f,
+                farge = ui.farge(R.color.tekst2)))
+            return@apply
+        }
+        addView(ui.tekst("Siste 7 dager, $sum svar", 13f, farge = ui.farge(R.color.tekst2)))
+        for ((navn, antall) in grunner.entries.sortedByDescending { it.value }) {
+            addView(ui.mellomrom(10))
+            addView(ui.rad(ui.vekt(ui.tekst(navn, 16f)), ui.tekst("$antall", 16f, fet = true)))
+            addView(ui.stolpe(antall.toFloat() / sum, ui.farge(R.color.aksent)))
+        }
     }
 
     /** Seksjonsoverskrift i iOS-stil: små, grå versaler over en gruppe. */
@@ -274,32 +433,56 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Kaller [handling] når viewet holdes inne i 2 sekunder. Vanlig trykk virker som før. */
+    /**
+     * Kaller [handling] når viewet holdes inne i 2 sekunder. Vanlig trykk virker som før.
+     * Etter et lite øyeblikk tar raden over berøringen, så listen ikke begynner å rulle.
+     */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun holdInne(v: View, handling: () -> Unit) {
         var utlost = false
-        val oppgave = Runnable {
+        var startX = 0f
+        var startY = 0f
+        val grense = ui.dp(20).toFloat()
+        val ferdig = Runnable {
             utlost = true
+            v.alpha = 1f
             v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             v.isPressed = false
             handling()
+        }
+        val holder = Runnable {
+            // Brukeren holder fingeren i ro: hindre at listen ruller, og vis at noe skjer.
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+            v.animate().alpha(0.5f).setDuration(1700).start()
+        }
+        fun avbryt() {
+            v.removeCallbacks(ferdig)
+            v.removeCallbacks(holder)
+            v.animate().cancel()
+            v.alpha = 1f
+            v.isPressed = false
         }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     utlost = false
+                    startX = e.rawX; startY = e.rawY
                     v.isPressed = true
-                    v.postDelayed(oppgave, 2000)
+                    v.postDelayed(holder, 300)
+                    v.postDelayed(ferdig, 2000)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (!utlost && (Math.abs(e.rawX - startX) > grense || Math.abs(e.rawY - startY) > grense)) {
+                        avbryt()
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
                 }
                 android.view.MotionEvent.ACTION_UP -> {
-                    v.removeCallbacks(oppgave)
-                    v.isPressed = false
-                    if (!utlost) v.performClick()
+                    val varKort = !utlost && v.isPressed
+                    avbryt()
+                    if (varKort) v.performClick()
                 }
-                android.view.MotionEvent.ACTION_CANCEL -> {
-                    v.removeCallbacks(oppgave)
-                    v.isPressed = false
-                }
+                android.view.MotionEvent.ACTION_CANCEL -> avbryt()
             }
             true
         }
@@ -426,7 +609,7 @@ class MainActivity : Activity() {
         }
         Toast.makeText(this, "Laster ned ${ny.navn} …", Toast.LENGTH_SHORT).show()
         Oppdatering.lastNedOgInstaller(this, ny) { feil ->
-            if (feil != null) Toast.makeText(this, "Kunne ikke oppdatere: $feil", Toast.LENGTH_LONG).show()
+            if (feil != null) oppdateringFeilet(feil)
         }
     }
 }

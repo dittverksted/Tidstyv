@@ -6,7 +6,16 @@ import java.util.Calendar
 import java.util.Locale
 
 /** Én dag i historikken. */
-class Dag(val dato: String, val minutter: Int, val aapnet: Int, val nei: Int, val perGruppe: Map<String, Int>)
+class Dag(
+    val dato: String,
+    val minutter: Int,
+    val aapnet: Int,
+    val nei: Int,
+    val perGruppe: Map<String, Int>,
+    /** Under alle grensene? null = ukjent (eldre data). */
+    val ok: Boolean? = null,
+    val grunner: Map<String, Int> = emptyMap(),
+)
 
 /** Ukesrapport: denne uken og uken før. */
 class Uke(val dager: List<Dag>, val forrigeUkeMinutter: Int?) {
@@ -31,8 +40,13 @@ object Historikk {
         val bruk = Bruk.idag(ctx)
         val grupper = bruk.perKategori.entries.joinToString(";") { "${it.key.navn.replace(";", ",").replace("=", "-")}=${it.value / 60_000}" }
         val dato = format.format(Calendar.getInstance().time)
+        val ok = bruk.perKategori.keys.all { k ->
+            val g = Innstillinger.grense(ctx, k)
+            g <= 0 || bruk.minutter(k) < g
+        }
+        val grunner = Dagbok.grunner(ctx).entries.joinToString(";") { "${it.key}=${it.value}" }
         prefs(ctx).edit()
-            .putString("d_$dato", "${bruk.totaltMinutter()}|${Dagbok.totaltAapnet(ctx)}|${Dagbok.antallNei(ctx)}|$grupper")
+            .putString("d_$dato", "${bruk.totaltMinutter()}|${Dagbok.totaltAapnet(ctx)}|${Dagbok.antallNei(ctx)}|$grupper|${if (ok) 1 else 0}|$grunner")
             .apply()
     }
 
@@ -42,7 +56,10 @@ object Historikk {
         if (deler.size < 4) return null
         val grupper = deler[3].split(";").filter { it.contains("=") }
             .associate { it.substringBefore("=") to (it.substringAfter("=").toIntOrNull() ?: 0) }
-        return Dag(dato, deler[0].toIntOrNull() ?: 0, deler[1].toIntOrNull() ?: 0, deler[2].toIntOrNull() ?: 0, grupper)
+        val ok = deler.getOrNull(4)?.let { it == "1" }
+        val grunner = (deler.getOrNull(5) ?: "").split(";").filter { it.contains("=") }
+            .associate { it.substringBefore("=") to (it.substringAfter("=").toIntOrNull() ?: 0) }
+        return Dag(dato, deler[0].toIntOrNull() ?: 0, deler[1].toIntOrNull() ?: 0, deler[2].toIntOrNull() ?: 0, grupper, ok, grunner)
     }
 
     /** De 7 siste dagene til og med i dag, og summen for de 7 før det. */
@@ -60,6 +77,25 @@ object Historikk {
             c.add(Calendar.DAY_OF_YEAR, -1)
         }
         return Uke(dager.reversed(), if (fant) forrige else null)
+    }
+
+    /** De siste [antall] dagene som finnes, etter dato. */
+    fun sisteDager(ctx: Context, antall: Int): Map<String, Dag> {
+        val c = Calendar.getInstance()
+        val ut = HashMap<String, Dag>()
+        repeat(antall) {
+            val d = format.format(c.time)
+            dag(ctx, d)?.let { ut[d] = it }
+            c.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return ut
+    }
+
+    /** Summen av grunnene de siste 7 dagene. */
+    fun grunnerSisteUke(ctx: Context): Map<String, Int> {
+        val sum = HashMap<String, Int>()
+        sisteDager(ctx, 7).values.forEach { d -> d.grunner.forEach { (g, n) -> sum[g] = (sum[g] ?: 0) + n } }
+        return sum
     }
 
     /** Søndag fra kl. 18, én gang per uke. */

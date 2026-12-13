@@ -219,6 +219,16 @@ object Dagbok {
         p.edit().putInt("nei", p.getInt("nei", 0) + 1).apply()
     }
 
+    fun registrerGrunn(ctx: Context, grunn: String) {
+        val p = prefs(ctx)
+        p.edit().putInt("grunn_$grunn", p.getInt("grunn_$grunn", 0) + 1).apply()
+    }
+
+    fun grunner(ctx: Context): Map<String, Int> =
+        prefs(ctx).all.filterKeys { it.startsWith("grunn_") }
+            .mapKeys { it.key.removePrefix("grunn_") }
+            .mapValues { (it.value as? Int) ?: 0 }
+
     fun antallNei(ctx: Context): Int = prefs(ctx).getInt("nei", 0)
 
     fun totaltAapnet(ctx: Context): Int =
