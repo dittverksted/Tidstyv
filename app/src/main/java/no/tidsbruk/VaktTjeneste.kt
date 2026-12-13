@@ -33,6 +33,10 @@ class VaktTjeneste : AccessibilityService() {
         private const val SJEKK_MS = 10_000L
         private const val BANNER_VARIGHET_MS = 12_000L
 
+        /** Gruppen som er åpen nå, og siden når (for egen tidtaking). */
+        @Volatile var aktivGruppe: String? = null
+        @Volatile var aktivStart = 0L
+
         /** Siste hendelser, til feilsøking i appen. */
         val LOGG = java.util.ArrayDeque<String>()
 
@@ -208,6 +212,8 @@ class VaktTjeneste : AccessibilityService() {
         varHjemme = false
         naaPakke = pakke
         naaKat = k
+        aktivGruppe = k.id
+        aktivStart = naa
         if (nyligLukket) {
             // Du valgte nettopp å lukke denne appen: husk valget til tiden er ute.
             oktStart = naa
@@ -230,6 +236,12 @@ class VaktTjeneste : AccessibilityService() {
     }
 
     private fun forlat() {
+        aktivGruppe?.let { id ->
+            val ms = System.currentTimeMillis() - aktivStart
+            Dagbok.leggTilTid(this, id, ms)
+            logg("${naaKat?.navn ?: id}: +${ms / 1000} sek")
+        }
+        aktivGruppe = null
         handler.post { try { Historikk.lagreIdag(this) } catch (e: Exception) { } }
         sistPakke = naaPakke
         forlotTid = System.currentTimeMillis()
@@ -296,6 +308,11 @@ class VaktTjeneste : AccessibilityService() {
     private fun visDekkende(kort: View) {
         fjernSporsmaal()
         fjernBanner()
+        // iOS-lignende varsel: midtstilt tekst og litt rundere hjørner.
+        if (kort is LinearLayout) {
+            kort.background = ui.rund(ui.farge(R.color.kort), 14)
+            for (i in 0 until kort.childCount) (kort.getChildAt(i) as? TextView)?.gravity = Gravity.CENTER_HORIZONTAL
+        }
         val rot = object : FrameLayout(this) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
@@ -308,7 +325,7 @@ class VaktTjeneste : AccessibilityService() {
             isFocusableInTouchMode = true
             addView(kort, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
-            ).apply { setMargins(ui.dp(20), 0, ui.dp(20), 0) })
+            ).apply { setMargins(ui.dp(28), 0, ui.dp(28), 0) })
         }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,

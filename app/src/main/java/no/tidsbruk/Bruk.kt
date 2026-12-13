@@ -86,6 +86,15 @@ object Bruk {
             tyver[pakke] = ms
             perKategori[k] = (perKategori[k] ?: 0L) + ms
         }
+        // Reserve: tiden Tidsbruk selv har målt (f.eks. for apper i en annen profil, som dobbel Snapchat).
+        val egen = HashMap(Dagbok.egenTid(ctx))
+        VaktTjeneste.aktivGruppe?.let { id ->
+            egen[id] = (egen[id] ?: 0L) + (naa - VaktTjeneste.aktivStart).coerceAtLeast(0L)
+        }
+        for ((id, ms) in egen) {
+            val k = Kategori.fraId(ctx, id) ?: continue
+            if (ms > (perKategori[k] ?: 0L)) perKategori[k] = ms
+        }
         return DagensBruk(perKategori, tyver, forgrunn)
     }
 }

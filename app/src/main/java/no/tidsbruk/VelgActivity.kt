@@ -28,7 +28,7 @@ class VelgActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(18), ui.dp(28), ui.dp(18), ui.dp(36))
         }
-        innhold.addView(ui.tekst("Velg tidstyver", 28f, fet = true))
+        innhold.addView(ui.tekst("Velg tidstyver", 34f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
         innhold.addView(ui.mellomrom(4))
         innhold.addView(ui.tekst(
             "Slå på appene du vil bli spurt om. Facebook, Snapchat, VG, Chrome og spill er valgt automatisk. Apper du legger til selv, får hver sin grense.",
@@ -42,7 +42,7 @@ class VelgActivity : Activity() {
             textSize = 16f
             setTextColor(ui.farge(R.color.tekst))
             setHintTextColor(ui.farge(R.color.tekst2))
-            background = ui.rund(ui.farge(R.color.kort), 24)
+            background = ui.rund(ui.farge(R.color.aksent_svak), 10)
             setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -101,6 +101,7 @@ class VelgActivity : Activity() {
             addView(ui.tekst(under, 12f, farge = ui.farge(R.color.tekst2)))
         }
         val bryter = Switch(this).apply {
+            ui.iosBryter(this)
             isChecked = r.valgt
             setOnCheckedChangeListener { _, paa ->
                 r.valgt = paa

@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bakgrunn">#F4F7F6</color>
+    <!-- iOS-lignende systemfarger (lys modus) -->
+    <color name="bakgrunn">#F2F2F7</color>
     <color name="kort">#FFFFFF</color>
-    <color name="tekst">#1A1F1D</color>
-    <color name="tekst2">#5D6865</color>
-    <color name="aksent">#2E7D6B</color>
+    <color name="tekst">#000000</color>
+    <color name="tekst2">#8A8A8E</color>
+    <color name="aksent">#007AFF</color>
     <color name="aksent_tekst">#FFFFFF</color>
-    <color name="aksent_svak">#D5EBE4</color>
-    <color name="advarsel">#C77700</color>
-    <color name="over">#C62828</color>
-    <color name="spor">#E2E8E6</color>
-    <color name="dim">#8C000000</color>
+    <color name="aksent_svak">#E9E9EB</color>
+    <color name="advarsel">#FF9500</color>
+    <color name="over">#FF3B30</color>
+    <color name="gronn">#34C759</color>
+    <color name="spor">#E5E5EA</color>
+    <color name="skille">#D1D1D6</color>
+    <color name="dim">#66000000</color>
     <bool name="lys_system">true</bool>
 </resources>

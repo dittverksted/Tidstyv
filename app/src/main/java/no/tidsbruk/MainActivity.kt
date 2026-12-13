@@ -67,11 +67,17 @@ class MainActivity : Activity() {
         val aapninger = grupper.sumOf { Dagbok.aapninger(this, it) }
 
         // Toppen
-        innhold.addView(ui.tekst("TIDSBRUK", 13f, fet = true, farge = ui.farge(R.color.aksent)))
-        innhold.addView(ui.mellomrom(6))
-        innhold.addView(ui.tekst(if (bruk != null) "${bruk.totaltMinutter()} min" else "–", 44f, fet = true))
-        innhold.addView(ui.tekst("på tidstyver i dag · åpnet $aapninger ${if (aapninger == 1) "gang" else "ganger"}", 15f, farge = ui.farge(R.color.tekst2)))
-        innhold.addView(ui.mellomrom(8))
+        innhold.addView(ui.tekst("Tidsbruk", 34f).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(ui.dp(4), ui.dp(8), 0, ui.dp(8))
+        })
+        innhold.addView(ui.kort(toppmarg = 4).apply {
+            addView(ui.tekst("I dag", 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.tekst(if (bruk != null) Historikk.timer(bruk.totaltMinutter()) else "–", 40f).apply {
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            addView(ui.tekst("på tidstyver · åpnet $aapninger ${if (aapninger == 1) "gang" else "ganger"}", 15f, farge = ui.farge(R.color.tekst2)))
+        })
 
         // Oppsett
         if (!harBruk) {
@@ -203,13 +209,14 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun overskrift(s: String) = ui.tekst(s, 17f, fet = true).apply {
-        setPadding(ui.dp(4), ui.dp(24), 0, ui.dp(8))
+    /** Seksjonsoverskrift i iOS-stil: små, grå versaler over en gruppe. */
+    private fun overskrift(s: String) = ui.tekst(s.uppercase(), 13f, farge = ui.farge(R.color.tekst2)).apply {
+        setPadding(ui.dp(16), ui.dp(28), 0, ui.dp(6))
     }
 
     private fun skille() = View(this).apply {
-        setBackgroundColor(ui.farge(R.color.spor))
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1)).apply {
+        setBackgroundColor(ui.farge(R.color.skille))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
             topMargin = ui.dp(12); bottomMargin = ui.dp(12)
         }
     }
@@ -239,13 +246,14 @@ class MainActivity : Activity() {
     ): View {
         val tekster = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(ui.tekst(tittel, 16f))
+            addView(ui.tekst(tittel, 17f))
             addView(ui.tekst(under, 13f, farge = ui.farge(R.color.tekst2)))
             if (tider.isNotEmpty()) addView(ui.tekst("Endre tid", 13f, fet = true, farge = ui.farge(R.color.aksent)).apply {
                 setPadding(0, ui.dp(4), 0, 0)
             })
         }
         val bryter = Switch(this).apply {
+            ui.iosBryter(this)
             isChecked = paa
             setOnCheckedChangeListener { _, verdi -> endret(verdi) }
         }

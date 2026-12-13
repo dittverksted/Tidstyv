@@ -26,15 +26,15 @@ class Ui(val ctx: Context) {
             typeface = if (fet) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
         }
 
-    fun rund(farge: Int, radius: Int = 20) = GradientDrawable().apply {
+    fun rund(farge: Int, radius: Int = 12) = GradientDrawable().apply {
         setColor(farge)
         cornerRadius = dp(radius).toFloat()
     }
 
     fun kort(farge: Int = farge(R.color.kort), toppmarg: Int = 12): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(16), dp(18), dp(16))
-        background = rund(farge)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = rund(farge, 12)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = dp(toppmarg) }
@@ -49,8 +49,9 @@ class Ui(val ctx: Context) {
         setPadding(dp(20), dp(12), dp(20), dp(12))
         minHeight = dp(48)
         val bak = if (fylt) farge(R.color.aksent) else farge(R.color.aksent_svak)
-        setTextColor(if (fylt) farge(R.color.aksent_tekst) else farge(R.color.tekst))
-        background = RippleDrawable(ColorStateList.valueOf(Color.argb(60, 128, 128, 128)), rund(bak, 24), null)
+        setTextColor(if (fylt) farge(R.color.aksent_tekst) else farge(R.color.aksent))
+        textSize = 17f
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(50, 128, 128, 128)), rund(bak, 12), null)
         isClickable = true
         setOnClickListener { klikk() }
     }
@@ -94,10 +95,19 @@ class Ui(val ctx: Context) {
         grense <= 0 -> farge(R.color.tekst2)
         brukt >= grense -> farge(R.color.over)
         brukt * 10 >= grense * 8 -> farge(R.color.advarsel)
-        else -> farge(R.color.aksent)
+        else -> farge(R.color.gronn)
     }
 }
 
 fun Ui.mellomromBredde(b: Int) = View(ctx).apply {
     layoutParams = LinearLayout.LayoutParams(dp(b), 1)
+}
+
+/** iOS-lignende bryter: hvit knott, grønt spor når den er på. */
+fun Ui.iosBryter(b: android.widget.Switch) {
+    val paa = intArrayOf(android.R.attr.state_checked)
+    val av = intArrayOf()
+    b.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+    b.trackTintList = ColorStateList(arrayOf(paa, av), intArrayOf(farge(R.color.gronn), farge(R.color.spor)))
+    b.trackTintMode = android.graphics.PorterDuff.Mode.SRC
 }

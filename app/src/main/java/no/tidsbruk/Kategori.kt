@@ -67,6 +67,11 @@ data class Kategori(val id: String, val navn: String, val standardMinutter: Int)
             return if (erSpill) SPILL else null
         }
 
+        /** Finner gruppen ut fra id-en. */
+        fun fraId(ctx: Context, id: String): Kategori? =
+            INNEBYGDE.firstOrNull { it.id == id }
+                ?: if (id.startsWith("app:")) forPakke(ctx, id.removePrefix("app:")) else null
+
         /** Gjør en app til tidstyv, eller fjerner den. */
         fun settValgt(ctx: Context, pakke: String, valgt: Boolean) {
             val auto = automatisk(ctx.packageManager, pakke) != null
@@ -187,6 +192,18 @@ object Dagbok {
         val start = prefs(ctx).getLong("morgen_start", 0L)
         return start != 0L && System.currentTimeMillis() - start < Innstillinger.tall(ctx, Tall.MORGENFRI) * 60_000L
     }
+
+    /** Tid Tidsbruk selv har målt i en gruppe i dag (reserve når bruksstatistikken mangler). */
+    fun leggTilTid(ctx: Context, gruppeId: String, ms: Long) {
+        if (ms <= 0) return
+        val p = prefs(ctx)
+        p.edit().putLong("tid_$gruppeId", p.getLong("tid_$gruppeId", 0L) + ms).apply()
+    }
+
+    fun egenTid(ctx: Context): Map<String, Long> =
+        prefs(ctx).all.filterKeys { it.startsWith("tid_") }
+            .mapKeys { it.key.removePrefix("tid_") }
+            .mapValues { (it.value as? Long) ?: 0L }
 
     fun registrerNei(ctx: Context) {
         val p = prefs(ctx)
