@@ -123,6 +123,15 @@ enum class Tall(val noekkel: String, val standard: Int, val min: Int, val maks: 
 
 /** Lagrede innstillinger. */
 object Innstillinger {
+    /** Innstillinger brukeren har slettet fra listen (holdt inne i 2 sekunder). */
+    fun slettede(ctx: Context): Set<String> = prefs(ctx).getStringSet("slettet", emptySet()) ?: emptySet()
+    fun slett(ctx: Context, noekkel: String) =
+        prefs(ctx).edit().putStringSet("slettet", slettede(ctx) + noekkel).apply()
+    fun gjenopprettAlle(ctx: Context) = prefs(ctx).edit().putStringSet("slettet", emptySet()).apply()
+
+    fun visFeilsoking(ctx: Context): Boolean = prefs(ctx).getBoolean("vis_feilsoking", false)
+    fun settVisFeilsoking(ctx: Context, paa: Boolean) = prefs(ctx).edit().putBoolean("vis_feilsoking", paa).apply()
+
     fun tall(ctx: Context, t: Tall): Int = prefs(ctx).getInt(t.noekkel, t.standard)
     fun settTall(ctx: Context, t: Tall, verdi: Int) = prefs(ctx).edit().putInt(t.noekkel, verdi.coerceIn(t.min, t.maks)).apply()
 

@@ -267,6 +267,8 @@ class VaktTjeneste : AccessibilityService() {
             info.append(if (grense > 0) "\nBrukt $brukt av $grense min" else "\nBrukt $brukt min")
         }
 
+        if (k == Kategori.SPILL) return visSpillSporsmaal(pakke, info.toString())
+
         val kort = ui.kort(toppmarg = 0).apply {
             setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
             addView(ui.tekst(Kategori.appNavn(this@VaktTjeneste, pakke).uppercase(), 13f, fet = true, farge = ui.farge(R.color.aksent)))
@@ -339,7 +341,7 @@ class VaktTjeneste : AccessibilityService() {
             rot.requestFocus()
             sporsmaal = rot
             if (erMorgenfri()) startPustepause(rot, Innstillinger.tall(this, Tall.STRENG_PAUSE))
-            else if (Innstillinger.pustepause(this)) startPustepause(rot, Innstillinger.tall(this, Tall.PUSTEPAUSE))
+            else if (Innstillinger.pustepause(this) || tvingPause) startPustepause(rot, Innstillinger.tall(this, Tall.PUSTEPAUSE))
         } catch (e: Exception) { }
     }
 
@@ -433,6 +435,34 @@ class VaktTjeneste : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
+    /** Spill er alltid tidsfordriv: ingen ja/nei, men tid til å bestemme seg (pustepausen gjelder alltid). */
+    private fun visSpillSporsmaal(pakke: String, info: String) {
+        val kort = ui.kort(toppmarg = 0).apply {
+            setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(20))
+            addView(ui.tekst(Kategori.appNavn(this@VaktTjeneste, pakke).uppercase(), 13f, fet = true, farge = ui.farge(R.color.aksent)))
+            addView(ui.mellomrom(6))
+            addView(ui.tekst("Vil du spille nå?", 24f, fet = true))
+            addView(ui.mellomrom(8))
+            addView(ui.tekst("Spill er alltid tidsfordriv. Ta et øyeblikk og bestem deg.\n\n$info", 15f, farge = ui.farge(R.color.tekst2)))
+            addView(ui.mellomrom(22))
+            addView(ui.knapp("Lukk spillet") { lukkApp() }.fullBredde())
+            addView(ui.mellomrom(10))
+            addView(ui.knapp("Spill likevel", fylt = false) {
+                svarteNei = Innstillinger.paaminnVedNei(this@VaktTjeneste) || erMorgenfri()
+                Dagbok.registrerNei(this@VaktTjeneste)
+                svartIMorgenfri = erMorgenfri()
+                sistPaaminnelse = System.currentTimeMillis()
+                ventendeSporsmaal = null
+                fjernSporsmaal()
+            }.vent().fullBredde())
+        }
+        tvingPause = true
+        visDekkende(kort)
+        tvingPause = false
+    }
+
+    private var tvingPause = false
+
     // ---------- Nektet etter «Lukk appen» ----------
 
     private fun visNektet(pakke: String, k: Kategori, aapnesKl: Long) {
@@ -516,7 +546,8 @@ class VaktTjeneste : AccessibilityService() {
 
         if (svarteNei && (Innstillinger.paaminnVedNei(this) || erMorgenfri()) && naa - sistPaaminnelse >= ms(Tall.PAAMINN_NEI) && sporsmaal == null) {
             val min = ((naa - oktStart) / 60_000L).coerceAtLeast(1)
-            visPaaminnelse(k.navn, "$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
+            if (k == Kategori.SPILL) visPaaminnelse(k.navn, "Du har spilt i $min min", "Er det på tide å legge bort telefonen?")
+            else visPaaminnelse(k.navn, "$min min på ${k.navn} nå", "Du sa at dette bare var tidsfordriv. Er det på tide å legge bort telefonen?")
             sistPaaminnelse = naa
             return
         }

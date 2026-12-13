@@ -146,50 +146,55 @@ class MainActivity : Activity() {
         innhold.addView(ui.tekst("Trykk på en regel for å endre tidene.", 13f, farge = ui.farge(R.color.tekst2)).apply {
             setPadding(ui.dp(4), 0, 0, ui.dp(8))
         })
-        innhold.addView(ui.kort(toppmarg = 0).apply {
-            addView(bryter(
-                "Spør meg når jeg åpner en tidstyv",
-                "«Skal du gjøre noe fornuftig?» Samme økt hvis du er tilbake innen ${t(Tall.SAMME_OKT)} sek. " +
-                    "Trykker du «Lukk appen», er appen stengt like lenge.",
-                Innstillinger.spoerVedAapning(this@MainActivity),
-                listOf(Tall.SAMME_OKT),
-            ) { Innstillinger.settSpoerVedAapning(this@MainActivity, it); tegn() })
-            if (Innstillinger.spoerVedAapning(this@MainActivity)) {
-                addView(skille())
-                addView(bryter(
-                    "Påminnelse hvert ${t(Tall.PAAMINN_NEI)}. minutt",
-                    "Når jeg har svart nei",
-                    Innstillinger.paaminnVedNei(this@MainActivity),
-                    listOf(Tall.PAAMINN_NEI),
-                ) { Innstillinger.settPaaminnVedNei(this@MainActivity, it) })
-            }
-            addView(skille())
-            addView(bryter(
-                "Pustepause",
-                "Du kan svare først etter ${t(Tall.PUSTEPAUSE)} sekunder. «Lukk appen» virker alltid.",
-                Innstillinger.pustepause(this@MainActivity),
-                listOf(Tall.PUSTEPAUSE),
-            ) { Innstillinger.settPustepause(this@MainActivity, it) })
-            addView(skille())
-            addView(bryter(
-                "Morgenfri",
-                "De første ${t(Tall.MORGENFRI)} min etter at du låser opp om morgenen: alltid spørsmål, " +
-                    "${t(Tall.STRENG_PAUSE)} sekunders pause og påminnelse hvert ${t(Tall.PAAMINN_NEI)}. minutt",
-                Innstillinger.morgenfri(this@MainActivity),
-                listOf(Tall.MORGENFRI, Tall.STRENG_PAUSE, Tall.PAAMINN_NEI),
-            ) { Innstillinger.settMorgenfri(this@MainActivity, it) })
-            addView(skille())
-            addView(bryter(
-                "Si fra om daglige grenser",
-                "Ved ${t(Tall.SNART)} %, når grensen er nådd og hvert ${t(Tall.OVER_GRENSEN)}. min etter",
-                Innstillinger.grenseVarsler(this@MainActivity),
-                listOf(Tall.SNART, Tall.OVER_GRENSEN),
-            ) { Innstillinger.settGrenseVarsler(this@MainActivity, it) })
+        val slettet = Innstillinger.slettede(this)
+        val rader = ArrayList<View>()
+        if ("spoer" !in slettet) rader += bryter(
+            "Spør meg når jeg åpner en tidstyv",
+            "«Skal du gjøre noe fornuftig?» Samme økt hvis du er tilbake innen ${t(Tall.SAMME_OKT)} sek. " +
+                "Trykker du «Lukk appen», er appen stengt like lenge.",
+            Innstillinger.spoerVedAapning(this),
+            listOf(Tall.SAMME_OKT), "spoer",
+        ) { Innstillinger.settSpoerVedAapning(this, it); tegn() }
+        if ("paaminn" !in slettet && Innstillinger.spoerVedAapning(this)) rader += bryter(
+            "Påminnelse hvert ${t(Tall.PAAMINN_NEI)}. minutt",
+            "Når jeg har svart nei",
+            Innstillinger.paaminnVedNei(this),
+            listOf(Tall.PAAMINN_NEI), "paaminn",
+        ) { Innstillinger.settPaaminnVedNei(this, it) }
+        if ("pustepause" !in slettet) rader += bryter(
+            "Pustepause",
+            "Du kan svare først etter ${t(Tall.PUSTEPAUSE)} sekunder. «Lukk appen» virker alltid. Gjelder alltid for spill.",
+            Innstillinger.pustepause(this),
+            listOf(Tall.PUSTEPAUSE), "pustepause",
+        ) { Innstillinger.settPustepause(this, it) }
+        if ("morgenfri" !in slettet) rader += bryter(
+            "Morgenfri",
+            "De første ${t(Tall.MORGENFRI)} min etter at du låser opp om morgenen: alltid spørsmål, " +
+                "${t(Tall.STRENG_PAUSE)} sekunders pause og påminnelse hvert ${t(Tall.PAAMINN_NEI)}. minutt",
+            Innstillinger.morgenfri(this),
+            listOf(Tall.MORGENFRI, Tall.STRENG_PAUSE, Tall.PAAMINN_NEI), "morgenfri",
+        ) { Innstillinger.settMorgenfri(this, it) }
+        if ("grenser" !in slettet) rader += bryter(
+            "Si fra om daglige grenser",
+            "Ved ${t(Tall.SNART)} %, når grensen er nådd og hvert ${t(Tall.OVER_GRENSEN)}. min etter",
+            Innstillinger.grenseVarsler(this),
+            listOf(Tall.SNART, Tall.OVER_GRENSEN), "grenser",
+        ) { Innstillinger.settGrenseVarsler(this, it) }
+        if (rader.isNotEmpty()) innhold.addView(ui.kort(toppmarg = 0).apply {
+            rader.forEachIndexed { i, r -> if (i > 0) addView(skille()); addView(r) }
+        })
+        innhold.addView(ui.tekst(
+            if (slettet.isEmpty()) "Hold inne en innstilling i 2 sekunder for å slette den."
+            else "Gjenopprett ${slettet.size} slettet${if (slettet.size == 1) "" else "e"} innstilling${if (slettet.size == 1) "" else "er"}",
+            13f, farge = ui.farge(if (slettet.isEmpty()) R.color.tekst2 else R.color.aksent),
+        ).apply {
+            setPadding(ui.dp(16), ui.dp(8), 0, 0)
+            if (slettet.isNotEmpty()) setOnClickListener { Innstillinger.gjenopprettAlle(this@MainActivity); tegn() }
         })
 
         // Feilsøking: siste apper tjenesten så
         val logg = synchronized(VaktTjeneste.LOGG) { VaktTjeneste.LOGG.toList() }
-        if (logg.isNotEmpty()) {
+        if (logg.isNotEmpty() && Innstillinger.visFeilsoking(this)) {
             innhold.addView(overskrift("Feilsøking"))
             innhold.addView(ui.kort(toppmarg = 0).apply {
                 addView(ui.tekst("Siste apper Tidsbruk har sett (nyeste øverst):", 13f, farge = ui.farge(R.color.tekst2)))
@@ -206,6 +211,11 @@ class MainActivity : Activity() {
                 ui.vekt(ui.tekst("Versjon 1.0.${Oppdatering.minVersjon(this@MainActivity)}", 15f, farge = ui.farge(R.color.tekst2))),
                 ui.knapp("Se etter oppdatering", fylt = false) { seEtterOppdatering(manuelt = true) },
             ))
+            val vis = Innstillinger.visFeilsoking(this@MainActivity)
+            addView(ui.tekst(if (vis) "Skjul feilsøking" else "Vis feilsøking", 13f, farge = ui.farge(R.color.aksent)).apply {
+                setPadding(0, ui.dp(12), 0, 0)
+                setOnClickListener { Innstillinger.settVisFeilsoking(this@MainActivity, !vis); tegn() }
+            })
         })
     }
 
@@ -242,6 +252,7 @@ class MainActivity : Activity() {
         under: String,
         paa: Boolean,
         tider: List<Tall> = emptyList(),
+        noekkel: String? = null,
         endret: (Boolean) -> Unit,
     ): View {
         val tekster = LinearLayout(this).apply {
@@ -259,7 +270,58 @@ class MainActivity : Activity() {
         }
         return ui.rad(ui.vekt(tekster), bryter).apply {
             setOnClickListener { if (tider.isEmpty()) bryter.toggle() else endreTider(tider) }
+            if (noekkel != null) holdInne(this) { spoerOmSletting(tittel, noekkel) }
         }
+    }
+
+    /** Kaller [handling] når viewet holdes inne i 2 sekunder. Vanlig trykk virker som før. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun holdInne(v: View, handling: () -> Unit) {
+        var utlost = false
+        val oppgave = Runnable {
+            utlost = true
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            v.isPressed = false
+            handling()
+        }
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    utlost = false
+                    v.isPressed = true
+                    v.postDelayed(oppgave, 2000)
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    v.removeCallbacks(oppgave)
+                    v.isPressed = false
+                    if (!utlost) v.performClick()
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(oppgave)
+                    v.isPressed = false
+                }
+            }
+            true
+        }
+    }
+
+    private fun spoerOmSletting(tittel: String, noekkel: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Slette «$tittel»?")
+            .setMessage("Regelen slås av og fjernes fra listen. Du kan få den tilbake med «Gjenopprett» under innstillingene.")
+            .setPositiveButton("Slett") { _, _ ->
+                when (noekkel) {
+                    "spoer" -> Innstillinger.settSpoerVedAapning(this, false)
+                    "paaminn" -> Innstillinger.settPaaminnVedNei(this, false)
+                    "pustepause" -> Innstillinger.settPustepause(this, false)
+                    "morgenfri" -> Innstillinger.settMorgenfri(this, false)
+                    "grenser" -> Innstillinger.settGrenseVarsler(this, false)
+                }
+                Innstillinger.slett(this, noekkel)
+                tegn()
+            }
+            .setNegativeButton("Avbryt", null)
+            .show()
     }
 
     /** Velg hvilken tid som skal endres (om flere), og så verdien. */
