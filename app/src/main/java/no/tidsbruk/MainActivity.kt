@@ -274,6 +274,16 @@ class MainActivity : Activity() {
                 addView(ui.tekst(logg.take(15).joinToString("\n"), 12f).apply {
                     typeface = android.graphics.Typeface.MONOSPACE
                 })
+                if (Bruk.harTilgang(this@MainActivity)) {
+                    val b = Bruk.idag(this@MainActivity)
+                    addView(ui.mellomrom(12))
+                    addView(ui.tekst("Tid i dag: Android-statistikk / Tidsbruks egen måling", 13f, farge = ui.farge(R.color.tekst2)))
+                    addView(ui.mellomrom(6))
+                    val linjer = Kategori.aktive(this@MainActivity).map { k ->
+                        "${k.navn.take(12).padEnd(12)} ${(b.statistikk[k] ?: 0L) / 60_000} / ${(b.egenMaalt[k] ?: 0L) / 60_000} min"
+                    }
+                    addView(ui.tekst(linjer.joinToString("\n"), 12f).apply { typeface = android.graphics.Typeface.MONOSPACE })
+                }
             })
         }
 
@@ -316,48 +326,84 @@ class MainActivity : Activity() {
     }
 
     /** De siste 28 dagene: grønn = under alle grensene, rød = over en grense, grå = ingen data. */
+    /** Hvilken måned kalenderen viser: 0 = denne, -1 = forrige osv. */
+    private var kalenderMaaned = 0
+
     private fun kalenderKort(): View = ui.kort(toppmarg = 0).apply {
-        val dager = Historikk.sisteDager(this@MainActivity, 28)
-        val ukedager = listOf("M", "T", "O", "T", "F", "L", "S")
+        val C = java.util.Calendar.getInstance()
+        val idagC = java.util.Calendar.getInstance()
+        C.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        C.add(java.util.Calendar.MONTH, kalenderMaaned)
+        val maanedNavn = java.text.SimpleDateFormat("LLLL yyyy", java.util.Locale("nb", "NO")).format(C.time)
+            .replaceFirstChar { it.uppercase() }
+        val aar = C.get(java.util.Calendar.YEAR)
+        val mnd = C.get(java.util.Calendar.MONTH)
+
+        // Toppen: ‹  Desember 2026  ›
+        val pil = { s: String, aktiv: Boolean, endring: Int ->
+            ui.tekst(s, 22f, fet = true, farge = ui.farge(if (aktiv) R.color.aksent else R.color.spor)).apply {
+                gravity = Gravity.CENTER
+                setPadding(ui.dp(12), 0, ui.dp(12), 0)
+                if (aktiv) setOnClickListener { kalenderMaaned += endring; tegn() }
+            }
+        }
+        addView(ui.rad(
+            pil("‹", kalenderMaaned > -11, -1),
+            ui.vekt(ui.tekst(maanedNavn, 17f, fet = true).apply { gravity = Gravity.CENTER }),
+            pil("›", kalenderMaaned < 0, 1),
+        ))
+        addView(ui.mellomrom(8))
+
         addView(LinearLayout(this@MainActivity).apply {
-            ukedager.forEach { d ->
+            listOf("man", "tir", "ons", "tor", "fre", "lør", "søn").forEach { d ->
                 addView(ui.tekst(d, 12f, farge = ui.farge(R.color.tekst2)).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
         })
-        val c = java.util.Calendar.getInstance()
-        c.add(java.util.Calendar.DAY_OF_YEAR, -27)
-        // Rykk tilbake til mandag, så kolonnene stemmer
-        val forskyv = (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
-        c.add(java.util.Calendar.DAY_OF_YEAR, -forskyv)
+
+        // Mandag = 0 … søndag = 6
+        val tomme = (C.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        val antallDager = C.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
         val fmt = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
-        val idag = fmt.format(java.util.Date())
-        var rad: LinearLayout? = null
+        val idag = fmt.format(idagC.time)
         var antallOk = 0
-        for (i in 0 until 28 + forskyv) {
+        var antallOver = 0
+        var rad: LinearLayout? = null
+        val celler = ((tomme + antallDager + 6) / 7) * 7
+        for (i in 0 until celler) {
             if (i % 7 == 0) {
                 rad = LinearLayout(this@MainActivity).apply { setPadding(0, ui.dp(6), 0, 0) }
                 addView(rad)
             }
-            val dato = fmt.format(c.time)
-            val dag = dager[dato]
-            val (bak, tekstFarge) = when {
-                dag?.ok == true -> { antallOk++; ui.farge(R.color.gronn) to android.graphics.Color.WHITE }
-                dag?.ok == false -> ui.farge(R.color.over) to android.graphics.Color.WHITE
-                else -> ui.farge(R.color.spor) to ui.farge(R.color.tekst2)
+            val dagNr = i - tomme + 1
+            val holder = android.widget.FrameLayout(this@MainActivity)
+            if (dagNr in 1..antallDager) {
+                val c = java.util.Calendar.getInstance().apply { set(aar, mnd, dagNr) }
+                val dato = fmt.format(c.time)
+                val fremtid = dato > idag
+                val dag = if (fremtid) null else Historikk.dag(this@MainActivity, dato)
+                val (bak, tekstFarge) = when {
+                    dag?.ok == true -> { antallOk++; ui.farge(R.color.gronn) to android.graphics.Color.WHITE }
+                    dag?.ok == false -> { antallOver++; ui.farge(R.color.over) to android.graphics.Color.WHITE }
+                    fremtid -> android.graphics.Color.TRANSPARENT to ui.farge(R.color.skille)
+                    else -> android.graphics.Color.TRANSPARENT to ui.farge(R.color.tekst)
+                }
+                val celle = ui.tekst(dagNr.toString(), 14f, fet = dato == idag, farge = tekstFarge).apply {
+                    gravity = Gravity.CENTER
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(bak)
+                        if (dato == idag) setStroke(ui.dp(2), ui.farge(R.color.aksent))
+                    }
+                }
+                holder.addView(celle, android.widget.FrameLayout.LayoutParams(ui.dp(34), ui.dp(34), Gravity.CENTER))
             }
-            val celle = ui.tekst(if (dag?.ok == true) "✓" else c.get(java.util.Calendar.DAY_OF_MONTH).toString(), 13f,
-                fet = dato == idag, farge = tekstFarge).apply {
-                gravity = Gravity.CENTER
-                background = ui.rund(bak, 16)
-            }
-            rad!!.addView(android.widget.FrameLayout(this@MainActivity).apply {
-                addView(celle, android.widget.FrameLayout.LayoutParams(ui.dp(32), ui.dp(32), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(0, ui.dp(36), 1f))
-            c.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            rad!!.addView(holder, LinearLayout.LayoutParams(0, ui.dp(38), 1f))
         }
         addView(ui.mellomrom(10))
-        addView(ui.tekst("$antallOk dager under alle grensene de siste 4 ukene. Grønn = under grensene, rød = over.", 13f,
+        val del = if (kalenderMaaned == 0) "denne måneden" else "i ${maanedNavn.substringBefore(' ').lowercase()}"
+        addView(ui.tekst("Grønn = under alle grensene ($antallOk dager), rød = over ($antallOver dager) $del. " +
+            "Dagen i dag har blå ring og blir farget når den er over eller du låser opp neste gang.", 13f,
             farge = ui.farge(R.color.tekst2)))
     }
 

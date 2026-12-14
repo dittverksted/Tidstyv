@@ -108,9 +108,11 @@ class VaktTjeneste : AccessibilityService() {
                     Dagbok.registrerMorgen(this@VaktTjeneste)
                     try { Historikk.lagreIdag(this@VaktTjeneste) } catch (e: Exception) { }
                     if (Historikk.boerViseRapport(this@VaktTjeneste)) visRapport() else sjekkOppdatering()
-                    try {
-                        if (Bruk.harTilgang(this@VaktTjeneste)) Bruk.idag(this@VaktTjeneste).forgrunn?.let { byttTil(it) }
-                    } catch (e: Exception) { }
+                    val app = synligApp() ?: try {
+                        if (Bruk.harTilgang(this@VaktTjeneste)) Bruk.idag(this@VaktTjeneste).forgrunn else null
+                    } catch (e: Exception) { null }
+                    logg("låst opp: ${app ?: "ukjent app"}")
+                    app?.let { byttTil(it) }
                 }, 700)
             }
         }
@@ -180,13 +182,24 @@ class VaktTjeneste : AccessibilityService() {
     private val bekreftForlat = Runnable {
         val ny = ventendeBytte ?: return@Runnable
         ventendeBytte = null
-        val forgrunn = try { Bruk.idag(this).forgrunn } catch (e: Exception) { null }
+        // Vinduene på skjermen er sikrest: Android-statistikken ser ikke apper i en annen profil (som dobbel Snapchat).
+        val forgrunn = synligApp() ?: try { Bruk.idag(this).forgrunn } catch (e: Exception) { null }
         if (forgrunn != null && forgrunn == naaPakke) {
             logg("$ny var bare en popup over ${Kategori.appNavn(this, forgrunn)}")
         } else {
             byttTil(forgrunn ?: ny)
         }
     }
+
+    /** Appen som faktisk vises på skjermen nå, ut fra vinduene (virker også for apper i en annen profil). */
+    private fun synligApp(): String? = try {
+        val vinduer = windows
+        val app = vinduer.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+            ?: vinduer.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+            ?: vinduer.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+        val pakke = app?.root?.packageName?.toString() ?: rootInActiveWindow?.packageName?.toString()
+        pakke?.takeIf { it != packageName && it != "com.android.systemui" }
+    } catch (e: Exception) { null }
 
     private fun logg(tekst: String) {
         val tid = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
@@ -569,6 +582,15 @@ class VaktTjeneste : AccessibilityService() {
 
     private fun sjekk() {
         val k = naaKat ?: return
+        // Selvretting: har vi gått glipp av at du forlot appen?
+        val synlig = synligApp()
+        if (synlig != null && synlig != naaPakke && (synlig !in ignorer || Kategori.forPakke(this, synlig) != null) &&
+            Kategori.forPakke(this, synlig) != naaKat
+        ) {
+            logg("${Kategori.appNavn(this, synlig)} vises nå (rettet)")
+            byttTil(synlig)
+            return
+        }
         val naa = System.currentTimeMillis()
 
         if (svarteNei && (Innstillinger.paaminnVedNei(this) || erMorgenfri()) && naa - sistPaaminnelse >= ms(Tall.PAAMINN_NEI) && sporsmaal == null) {

@@ -50,7 +50,7 @@ object Historikk {
             .apply()
     }
 
-    private fun dag(ctx: Context, dato: String): Dag? {
+    fun dag(ctx: Context, dato: String): Dag? {
         val r = prefs(ctx).getString("d_$dato", null) ?: return null
         val deler = r.split("|")
         if (deler.size < 4) return null

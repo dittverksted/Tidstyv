@@ -16,6 +16,10 @@ class DagensBruk(
     val perApp: Map<String, Long>,
     /** Appen som er i forgrunnen nå, om noen. */
     val forgrunn: String?,
+    /** Bare det Android-statistikken sier (til feilsøking). */
+    val statistikk: Map<Kategori, Long> = emptyMap(),
+    /** Bare det Tidsbruk selv har målt (til feilsøking). */
+    val egenMaalt: Map<Kategori, Long> = emptyMap(),
 ) {
     fun minutter(k: Kategori): Int = ((perKategori[k] ?: 0L) / 60_000L).toInt()
     fun totaltMinutter(): Int = (perKategori.values.sum() / 60_000L).toInt()
@@ -91,10 +95,13 @@ object Bruk {
         VaktTjeneste.aktivGruppe?.let { id ->
             egen[id] = (egen[id] ?: 0L) + (naa - VaktTjeneste.aktivStart).coerceAtLeast(0L)
         }
+        val statistikk = HashMap(perKategori)
+        val egenMaalt = HashMap<Kategori, Long>()
         for ((id, ms) in egen) {
             val k = Kategori.fraId(ctx, id) ?: continue
-            if (ms > (perKategori[k] ?: 0L)) perKategori[k] = ms
+            egenMaalt[k] = (egenMaalt[k] ?: 0L) + ms
         }
-        return DagensBruk(perKategori, tyver, forgrunn)
+        for ((k, ms) in egenMaalt) if (ms > (perKategori[k] ?: 0L)) perKategori[k] = ms
+        return DagensBruk(perKategori, tyver, forgrunn, statistikk, egenMaalt)
     }
 }
